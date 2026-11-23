@@ -429,7 +429,7 @@
     "//tools/guards:planned_sql_test",
     "//tools/java_run:pins_test",
     "//tools/junit:pins_test",
-    "//tools/python:lock_matches_requirements"
+    "//tools/python:lock_matches_pyproject"
    ]
   },
   {
@@ -1366,7 +1366,7 @@
    "//tools/junit:runner_test",
    "//tools/junit:tools_build_test",
    "//tools/neo4j-oracle:tools_build_test",
-   "//tools/python:lock_matches_requirements",
+   "//tools/python:lock_matches_pyproject",
    "//tools/teavm:data_offsets_test",
    "//warehouse:update_reachability_metadata_test"
   ],
