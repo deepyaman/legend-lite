@@ -1113,6 +1113,7 @@
    "noc": false,
    "targets": [
     "//python:bindings_test",
+    "//python:dataframe_test",
     "//python:edge_test",
     "//python:engine_test",
     "//python:frames_test",
@@ -1871,6 +1872,7 @@
    "//datacube:python_saved_pages_test",
    "//datacube:python_saved_queries_test",
    "//python:bindings_test",
+   "//python:dataframe_test",
    "//python:edge_test",
    "//python:engine_test",
    "//python:frames_test",
