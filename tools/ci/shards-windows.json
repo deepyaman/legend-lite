@@ -15,13 +15,13 @@
  "shards": [
   {
    "key": "shard-01",
-   "title": "shard-01: checks 101, datacube 74, ui 6, pct_duckdb 1",
+   "title": "shard-01: checks 102, datacube 74, ui 6, pct_duckdb 1",
    "stage": "early",
    "noc": false,
    "est_s": 666,
    "waits_for": [],
    "lanes": {
-    "checks": 101,
+    "checks": 102,
     "datacube": 74,
     "ui": 6,
     "pct_duckdb": 1
@@ -193,6 +193,7 @@
     "//tools/deps:datacube_run_alone_test",
     "//tools/deps:edge_separation_closure_test",
     "//tools/deps:engine_client_planner_alone_test",
+    "//tools/format:format_test_Python_with_ruff",
     "//tools/gs-quant-oracle:update_generated_0_test",
     "//tools/gs-quant-oracle:update_generated_1_test",
     "//tools/guards:ci_scripts_test",
@@ -653,7 +654,7 @@
   },
   {
    "key": "shard-09",
-   "title": "shard-09: checks 4",
+   "title": "shard-09: checks 6",
    "stage": "late",
    "noc": false,
    "est_s": 432,
@@ -671,10 +672,12 @@
     "product"
    ],
    "lanes": {
-    "checks": 4
+    "checks": 6
    },
    "targets": [
     "//core:guardrails_edge",
+    "//python:ruff_test",
+    "//python:ty_test",
     "//tools/ci:shards_test",
     "//tools/guards:classpath_test",
     "//tools/guards:markdown_inputs_test"
@@ -1166,7 +1169,9 @@
    "//projects:valuation-core_test",
    "//python:host_sql_test",
    "//python:planned_guard_test",
+   "//python:ruff_test",
    "//python:run_closure_test",
+   "//python:ty_test",
    "//python:update_generated_0_test",
    "//python:update_generated_1_test",
    "//python:update_generated_2_test",
@@ -1214,6 +1219,7 @@
    "//tools/deps:warehouse_closure_test",
    "//tools/deps:wasm_planner_closure_test",
    "//tools/engine-runner:update_vocab_test",
+   "//tools/format:format_test_Python_with_ruff",
    "//tools/gs-quant-oracle:tools_build_test",
    "//tools/gs-quant-oracle:update_generated_0_test",
    "//tools/gs-quant-oracle:update_generated_1_test",
@@ -1758,6 +1764,9 @@
   "//core:arrow_scorecard_test",
   "//core:ts_ewma_forms_postgres_test",
   "//core:ts_ewma_forms_test",
+  "//python:ruff_test",
+  "//python:ty_test",
+  "//tools/format:format_test_Python_with_ruff",
   "//tools/guards:classpath_test",
   "//tools/guards:markdown_inputs_test"
  ]
