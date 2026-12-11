@@ -868,13 +868,13 @@
   },
   {
    "key": "shard-22",
-   "title": "shard-22: checks 43, datacube 37, corpora 4, ui 2",
+   "title": "shard-22: checks 44, datacube 37, corpora 4, ui 2",
    "stage": "early",
    "noc": false,
    "est_s": 197,
    "waits_for": [],
    "lanes": {
-    "checks": 43,
+    "checks": 44,
     "datacube": 37,
     "corpora": 4,
     "ui": 2
@@ -965,7 +965,8 @@
     "//tools/guards:ci_policy_test",
     "//tools/guards:locks_test",
     "//tools/js:late_bundle_test",
-    "//tools/python:lock_matches_pyproject"
+    "//tools/python:lock_matches_pyproject",
+    "//tools/python:uv_lock_check"
    ]
   },
   {
@@ -1639,6 +1640,7 @@
    "//tools/junit:tools_build_test",
    "//tools/neo4j-oracle:tools_build_test",
    "//tools/python:lock_matches_pyproject",
+   "//tools/python:uv_lock_check",
    "//tools/teavm:data_offsets_test",
    "//warehouse:update_reachability_metadata_test"
   ],
@@ -2261,6 +2263,7 @@
   "//core:ts_ewma_forms_test",
   "//python:ruff_test",
   "//python:ty_test",
-  "//tools/format:format_test_Python_with_ruff"
+  "//tools/format:format_test_Python_with_ruff",
+  "//tools/python:uv_lock_check"
  ]
 }

@@ -359,13 +359,13 @@
   },
   {
    "key": "shard-04",
-   "title": "shard-04: checks 35, datacube 22, ui 4",
+   "title": "shard-04: checks 36, datacube 22, ui 4",
    "stage": "early",
    "noc": false,
    "est_s": 182,
    "waits_for": [],
    "lanes": {
-    "checks": 35,
+    "checks": 36,
     "datacube": 22,
     "ui": 4
    },
@@ -430,7 +430,8 @@
     "//tools/guards:planned_sql_test",
     "//tools/java_run:pins_test",
     "//tools/junit:pins_test",
-    "//tools/python:lock_matches_pyproject"
+    "//tools/python:lock_matches_pyproject",
+    "//tools/python:uv_lock_check"
    ]
   },
   {
@@ -1373,6 +1374,7 @@
    "//tools/junit:tools_build_test",
    "//tools/neo4j-oracle:tools_build_test",
    "//tools/python:lock_matches_pyproject",
+   "//tools/python:uv_lock_check",
    "//tools/teavm:data_offsets_test",
    "//warehouse:update_reachability_metadata_test"
   ],
@@ -1897,6 +1899,7 @@
   "//python:ty_test",
   "//tools/format:format_test_Python_with_ruff",
   "//tools/guards:classpath_test",
-  "//tools/guards:markdown_inputs_test"
+  "//tools/guards:markdown_inputs_test",
+  "//tools/python:uv_lock_check"
  ]
 }
