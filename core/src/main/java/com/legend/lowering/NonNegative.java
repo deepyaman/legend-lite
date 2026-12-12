@@ -53,41 +53,15 @@ final class NonNegative {
      * kept. A name that two sources (or two common table expressions) share is left alone.
      */
     static com.legend.sql.SqlQuery uncheckedRoots(com.legend.sql.SqlQuery q) {
-        java.util.Map<String, com.legend.sql.SqlSource> sources = new java.util.HashMap<>();
-        java.util.Set<String> twice = new java.util.HashSet<>();
-        java.util.Map<String, com.legend.sql.SqlQuery> ctes = new java.util.HashMap<>();
-        new com.legend.sql.SqlRewriter() {
-            @Override
-            protected com.legend.sql.SqlSource source(com.legend.sql.SqlSource s) {
-                if (!(s instanceof com.legend.sql.SqlSource.Join) && !(s instanceof com.legend.sql.SqlSource.Dual)
-                        && sources.put(s.alias(), s) != null) {
-                    twice.add(s.alias());
-                }
-                return s;
-            }
-
-            @Override
-            protected com.legend.sql.SqlQuery with(com.legend.sql.SqlWith w) {
-                w.ctes().forEach(c -> {
-                    if (ctes.put(c.name(), c.query()) != null) {
-                        twice.add("cte " + c.name());
-                    }
-                });
-                return w;
-            }
-        }.rewrite(q);
-        if (sources.isEmpty()) {
+        Definitions defs = Definitions.of(q);
+        if (defs.isEmpty()) {
             return q;
         }
         return new com.legend.sql.SqlRewriter() {
             @Override
             protected SqlExpr expr(SqlExpr e) {
-                SqlExpr x = rootChecked(e);
-                if (x instanceof SqlExpr.Column col && col.table() != null && !twice.contains(col.table())) {
-                    SqlExpr def = definition(sources.get(col.table()), col.name(), sources, ctes, twice, 0);
-                    if (def != null && of(def)) {
-                        return java.util.Objects.requireNonNull(((SqlExpr.Case) e).otherwise());
-                    }
+                if (rootChecked(e) instanceof SqlExpr.Column col && defs.of(col) instanceof SqlExpr def && of(def)) {
+                    return java.util.Objects.requireNonNull(((SqlExpr.Case) e).otherwise());
                 }
                 return e;
             }
@@ -111,37 +85,6 @@ final class NonNegative {
                 && (less.args().get(0).equals(x)
                         || less.args().get(0) instanceof SqlExpr.Cast cast && cast.value().equals(x));
         return raisesItsRoot && testsIt ? x : null;
-    }
-
-    /** The expression {@code src} defines its column {@code name} by, followed through columns passed on by name and
-     *  stars; null where it is not a subselect's or a CTE's own select, or is not found. */
-    private static @com.legend.base.Nullable SqlExpr definition(com.legend.sql.@com.legend.base.Nullable SqlSource src,
-            String name, java.util.Map<String, com.legend.sql.SqlSource> sources,
-            java.util.Map<String, com.legend.sql.SqlQuery> ctes, java.util.Set<String> twice, int depth) {
-        com.legend.sql.SqlQuery inner = switch (src) {
-            case null -> null;
-            case com.legend.sql.SqlSource.Subselect s -> s.inner();
-            case com.legend.sql.SqlSource.Cte c -> twice.contains("cte " + c.name()) ? null : ctes.get(c.name());
-            default -> null;
-        };
-        if (depth > 32 || !(inner instanceof com.legend.sql.SqlSelect sel)) {
-            return null;
-        }
-        if (sel.projections().isEmpty()) {
-            return sel.from() instanceof com.legend.sql.SqlSource.Join || sel.from() instanceof com.legend.sql.SqlSource.Dual
-                    ? null : definition(sel.from(), name, sources, ctes, twice, depth + 1);
-        }
-        for (com.legend.sql.SqlSelect.Projection p : sel.projections()) {
-            String out = p.alias() != null ? p.alias() : p.expr() instanceof SqlExpr.Column c ? c.name() : null;
-            if (name.equals(out)) {
-                if (p.expr() instanceof SqlExpr.Column c && c.table() != null && !twice.contains(c.table())) {
-                    SqlExpr below = definition(sources.get(c.table()), c.name(), sources, ctes, twice, depth + 1);
-                    return below != null ? below : p.expr();
-                }
-                return p.expr();
-            }
-        }
-        return null;
     }
 
     /** {@code CASE WHEN x < 0 THEN <non-negative> ELSE x END}: x where it is not negative (or NULL), else the arm. */
