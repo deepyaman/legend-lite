@@ -29,7 +29,7 @@ import java.util.Set;
  * both have several there (D1); a line of a table whose key is its instrument and date has one, and its check then
  * costs nothing (spec-13: 15 such windows, run 73 -> 30 ms on DuckDB, measured 2026-11-04). The fact is the store's,
  * as the declared columns' types are: Knowledge the model holds, read where it is written. Not on the engine-text
- * printer.
+ * printer. A check of such a count is decided with it ({@link #deadChecks}): it never raises.
  *
  * <p>A key is a set of a source's columns no two of its rows share; the empty set is a key of at most one row. Only
  * {@code COUNT(*)} with no DISTINCT, ORDER BY or FILTER, at a projection's top, in a select of no GROUP BY, whose
@@ -47,7 +47,115 @@ final class KeyedCounts {
     /** {@code q} with each count a key makes one the literal 1; {@code tableKeys} each table read's declared key, by
      *  the alias it is read under. */
     static SqlQuery fold(SqlQuery q, Map<String, List<String>> tableKeys) {
-        return new KeyedCounts.Walk(tableKeys).query(q, new HashMap<>());
+        SqlQuery folded = new KeyedCounts.Walk(tableKeys).query(q, new HashMap<>());
+        return folded == q ? q : deadChecks(folded);
+    }
+
+    /** SQL's order comparisons, which a CASE's condition over two whole numbers decides ({@link #deadChecks}). */
+    private static final Set<SqlFn> ORDER = java.util.Collections.unmodifiableSet(java.util.EnumSet.of(SqlFn.LESS,
+            SqlFn.LESS_EQUAL, SqlFn.GREATER, SqlFn.GREATER_EQUAL));
+
+    /**
+     * {@code q} with each CASE arm a count the fold made 1 decides, decided (2026-12-12, the review of the SQL's
+     * guards: of the documents' 246 library checks, 149 read such a count). The library's check reads its count by
+     * name one level up -- {@code CASE WHEN t.n > 1 THEN <raise> ELSE TRUE END}, {@code n} a projection {@code 1 AS n}
+     * below -- so the literal left it a check that can never raise. An arm's condition that compares two whole numbers
+     * (a literal, or a column a select below defines as one: {@link Definitions}) is that comparison's value (the
+     * folds ruling: a whole number's token is its value), as is an AND one of whose conjuncts it decides FALSE where
+     * every other compares or NULL-tests columns and literals; {@link ConstantArms} then drops the arm. Every database answers so:
+     * the arm was never taken, nor raised.
+     */
+    static SqlQuery deadChecks(SqlQuery q) {
+        Definitions defs = Definitions.of(q);
+        if (defs.isEmpty()) {
+            return q;
+        }
+        return new com.legend.sql.SqlRewriter() {
+            @Override
+            protected SqlExpr expr(SqlExpr e) {
+                if (!(e instanceof SqlExpr.Case c)) {
+                    return e;
+                }
+                List<SqlExpr.Case.When> whens = new ArrayList<>(c.whens().size());
+                boolean decided = false;
+                for (SqlExpr.Case.When w : c.whens()) {
+                    SqlExpr.BoolLit value = decided(w.condition(), defs);
+                    decided |= value != null;
+                    whens.add(value == null ? w : new SqlExpr.Case.When(value, w.then()));
+                }
+                return decided ? ConstantArms.fold(new SqlExpr.Case(whens, c.otherwise(), c.reason())) : e;
+            }
+        }.rewrite(q);
+    }
+
+    /** A condition's value where whole numbers decide it ({@link #deadChecks}); null otherwise. */
+    private static SqlExpr.@com.legend.base.Nullable BoolLit decided(SqlExpr cond, Definitions defs) {
+        SqlExpr bare = ungrouped(cond);
+        if (bare instanceof SqlExpr.Call and && and.fn() == SqlFn.AND) {
+            List<SqlExpr> conjuncts = new ArrayList<>();
+            flatten(and, conjuncts);
+            boolean anyFalse = false;
+            for (SqlExpr conjunct : conjuncts) {
+                SqlExpr.BoolLit v = decided(conjunct, defs);
+                if (v != null && !v.value()) {
+                    anyFalse = true;
+                } else if (v == null && !plainComparison(conjunct)) {
+                    return null;
+                }
+            }
+            return anyFalse ? new SqlExpr.BoolLit(false) : null;
+        }
+        if (!(bare instanceof SqlExpr.Call cmp) || !ORDER.contains(cmp.fn()) || cmp.args().size() != 2) {
+            return null;
+        }
+        Long a = whole(cmp.args().get(0), defs);
+        Long b = whole(cmp.args().get(1), defs);
+        if (a == null || b == null) {
+            return null;
+        }
+        return new SqlExpr.BoolLit(switch (cmp.fn()) {
+            case LESS -> a < b;
+            case LESS_EQUAL -> a <= b;
+            case GREATER -> a > b;
+            case GREATER_EQUAL -> a >= b;
+            default -> throw new IllegalStateException("not an order comparison: " + cmp.fn());
+        });
+    }
+
+    /** {@code e}'s whole number: a literal, or a column a select below defines as one; null otherwise. */
+    private static @com.legend.base.Nullable Long whole(SqlExpr e, Definitions defs) {
+        SqlExpr bare = ungrouped(e);
+        if (bare instanceof SqlExpr.IntLit lit) {
+            return lit.value();
+        }
+        return bare instanceof SqlExpr.Column col && defs.of(col) instanceof SqlExpr.IntLit lit ? lit.value() : null;
+    }
+
+    /** Whether {@code e} is an order comparison or a NULL test of columns and literals: one that raises nothing on any
+     *  database (the library's check of two lines meeting tests both counts present, then both above 1). */
+    private static boolean plainComparison(SqlExpr e) {
+        return ungrouped(e) instanceof SqlExpr.Call cmp
+                && (ORDER.contains(cmp.fn()) || cmp.fn() == SqlFn.IS_NULL || cmp.fn() == SqlFn.IS_NOT_NULL)
+                && cmp.args().stream().map(KeyedCounts::ungrouped)
+                        .allMatch(a -> a instanceof SqlExpr.Column || a instanceof SqlExpr.IntLit);
+    }
+
+    /** {@code e}'s conjuncts, through its nested ANDs and parentheses. */
+    private static void flatten(SqlExpr e, List<SqlExpr> out) {
+        if (ungrouped(e) instanceof SqlExpr.Call c && c.fn() == SqlFn.AND) {
+            c.args().forEach(a -> flatten(a, out));
+        } else {
+            out.add(e);
+        }
+    }
+
+    /** {@code e} under its parentheses. */
+    private static SqlExpr ungrouped(SqlExpr e) {
+        SqlExpr inner = e;
+        while (inner instanceof SqlExpr.Group g) {
+            inner = g.inner();
+        }
+        return inner;
     }
 
     private static final class Walk {
