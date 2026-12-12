@@ -26,7 +26,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  *
  * <p>Oracle receipts per pin: a divide by zero RAISES, integer/integer
  * through pure's BigDecimal accumulator lane, a Float's through the
- * Pure Float made of the double lane's Infinity (S487);
+ * Pure Float made of the double lane's Infinity (register: zero-divisor-and-log-domain);
  * times() preserves the Integer kind; []-&gt;map(f) is the empty
  * value (NullLit is its one cell representation); a ^new omitting a
  * required [1] property is a COMPILE error (NewValidator:132).
@@ -51,10 +51,11 @@ class Part1SemanticsTest {
             assertTrue(String.valueOf(dz.getMessage())
                             .contains("Division by zero"),
                     "integer 1/0 must raise: " + dz.getMessage());
-            // a FLOAT by zero RAISES too (S487, the user's "yes check add", 2026-12-12): legend-pure's compiled divide
-            // raises for any zero divisor (CompiledSupport.divide), and its interpreter's double arm yields Infinity,
-            // which it then makes a Pure Float of through new BigDecimal("Infinity") (ModelRepository
-            // .newFloatCoreInstance), and that raises. Until 2026-12-12 this pinned "Infinity": the double arm alone.
+            // a FLOAT by zero RAISES too (register: zero-divisor-and-log-domain, the user's "yes check add",
+            // 2026-12-12): legend-pure's compiled divide raises for any zero divisor (CompiledSupport.divide), and its
+            // interpreter's double arm yields Infinity, which it then makes a Pure Float of through new
+            // BigDecimal("Infinity") (ModelRepository.newFloatCoreInstance), and that raises. Until 2026-12-12 this
+            // pinned "Infinity": the double arm alone.
             Exception fz = assertThrows(Exception.class,
                     () -> scalar("{|1.0 / 0.0}", conn));
             assertTrue(String.valueOf(fz.getMessage()).contains("Division by zero"),

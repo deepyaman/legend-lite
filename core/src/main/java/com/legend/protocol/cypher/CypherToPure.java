@@ -10244,6 +10244,20 @@ public final class CypherToPure {
     }
 
     /** Whether an expression is a zero literal ({@code 0}, {@code 0.0}). */
+    /** Neo4j's float {@code x / 0}: Infinity where x is above zero, -Infinity below, NaN of a zero or a NaN (Java's
+     *  division; the study's §12.79). The database's parse of the three spellings, as {@link #numberKey}'s. */
+    private static ValueSpecification byZero(ValueSpecification x) {
+        return call("if", call("greaterThan", x, new CFloat(0.0)), thunk(call("parseFloat", new CString("Infinity"))),
+                thunk(call("if", call("lessThan", x, new CFloat(0.0)),
+                        thunk(call("parseFloat", new CString("-Infinity"))),
+                        thunk(call("parseFloat", new CString("NaN"))))));
+    }
+
+    /** {@code v} as a Float: itself where it is one already. */
+    private static ValueSpecification asFloat(ValueSpecification v, Kind kind) {
+        return kind == Kind.FLOAT ? v : call("toFloat", v);
+    }
+
     private static boolean zeroLiteral(Expr e) {
         return e instanceof CypherAst.IntLit i && i.value() == 0 || e instanceof CypherAst.FloatLit f && f.value() == 0.0;
     }
@@ -10668,8 +10682,21 @@ public final class CypherToPure {
                     yield strict(Kind.INTEGER, List.of(l, r), v -> SqlToPure.integerQuotient(v.get(0),
                             v.get(1)));
                 }
-                Tx quotient = strict(Kind.FLOAT, List.of(l, r), v -> call("divide", v.get(0), v.get(1)));
-                if (zeroLiteral(b.right())) {
+                // Neo4j divides floats as Java does: by zero, an infinity of the dividend's sign, NaN of a zero or a
+                // NaN. Pure's divide refuses a zero divisor (register: zero-divisor-and-log-domain), so the quotient by
+                // zero is written as Neo4j's value, and a division only where the divisor is not zero (S60)
+                boolean byLiteralZero = zeroLiteral(b.right());
+                boolean byLiteralNonZero = !byLiteralZero
+                        && (b.right() instanceof CypherAst.IntLit || b.right() instanceof CypherAst.FloatLit);
+                Tx quotient = strict(Kind.FLOAT, List.of(l, r), v -> {
+                    if (byLiteralNonZero) {
+                        return call("divide", v.get(0), v.get(1));
+                    }
+                    ValueSpecification byZero = byZero(asFloat(v.get(0), l.kind()));
+                    return byLiteralZero ? byZero : call("if", call("equal", asFloat(v.get(1), r.kind()),
+                            new CFloat(0.0)), thunk(byZero), thunk(call("divide", v.get(0), v.get(1))));
+                });
+                if (byLiteralZero) {
                     // (NaN or an infinity in Neo4j: marked, so a list or map holding it refuses by name -- Postgres's
                     // division raises, and its JSON holds neither)
                     yield new Tx(quotient.vs(), quotient.kind(), quotient.nullable(), quotient.whenFalse(),
@@ -11031,8 +11058,9 @@ public final class CypherToPure {
             case ABS -> scalar(numeric(c, arity(c, args, 1).get(0), null, java.util.Objects.requireNonNull(pure)));
             case SIGN -> scalar(numeric(c, arity(c, args, 1).get(0), Kind.INTEGER,
                     java.util.Objects.requireNonNull(pure)));
-            case SQRT, EXP, LOG, SIN, COS, TAN, ASIN, ACOS, ATAN -> scalar(numeric(c, arity(c, args, 1).get(0),
+            case SQRT, EXP, SIN, COS, TAN, ASIN, ACOS, ATAN -> scalar(numeric(c, arity(c, args, 1).get(0),
                     Kind.FLOAT, java.util.Objects.requireNonNull(pure)));
+            case LOG -> scalar(logOf(c, arity(c, args, 1).get(0)));
             case CEIL, FLOOR, ROUND -> scalar(rounding(c, arity(c, args, 1).get(0),
                     java.util.Objects.requireNonNull(pure)));
             case TO_LOWER, TO_UPPER, TRIM, LTRIM, RTRIM -> scalar(string(c, arity(c, args, 1),
@@ -11614,6 +11642,27 @@ public final class CypherToPure {
                     c.pos());
         }
         return strict(result == null ? t.kind() : result, List.of(t), x -> call(fn, x.get(0)));
+    }
+
+    /** Cypher's {@code log}: Neo4j's is Java's {@code Math.log}, -Infinity of 0 and NaN below 0 or of NaN, where
+     *  Pure's log refuses a value at or below 0 (register: zero-divisor-and-log-domain). So those answers are written
+     *  as Neo4j's, and Pure's log is taken only above 0 (S60). */
+    private static Tx logOf(CypherAst.Call c, Val v) {
+        Tx t = scalarArg(c, v, "Float or Integer");
+        if (t.kind() == Kind.NULL) {
+            return SqlToPure.nullOf(Kind.FLOAT);
+        }
+        if (!t.kind().numeric()) {
+            throw CypherErrors.invalid("Type mismatch: expected Float or Integer but was " + cypherType(t.kind()),
+                    c.pos());
+        }
+        return strict(Kind.FLOAT, List.of(t), x -> {
+            ValueSpecification f = asFloat(x.get(0), t.kind());
+            return call("if", call("greaterThan", f, new CFloat(0.0)), thunk(call("log", x.get(0))),
+                    thunk(call("if", call("equal", f, new CFloat(0.0)),
+                            thunk(call("parseFloat", new CString("-Infinity"))),
+                            thunk(call("parseFloat", new CString("NaN"))))));
+        });
     }
 
     /** {@code ceil}, {@code floor}, {@code round}: a float, as Cypher's are (Pure's give an integer). Neo4j's round

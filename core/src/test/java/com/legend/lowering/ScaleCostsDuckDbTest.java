@@ -204,7 +204,8 @@ class ScaleCostsDuckDbTest {
     @DisplayName("a Float division by zero and a log of 0 raise, as legend-pure does; a guarded division writes no check")
     void aFloatDivisionByZeroAndALogOfZeroRaise() throws SQLException {
         // legend-pure raises for a zero divisor of every number and for a log at or below 0, where DuckDB answers inf
-        // and -inf (S487, the user's "yes check add", 2026-12-12); ages 30, 40, 25, 35 and 30: age - 30 is 0 for IDs 1, 6
+        // and -inf (register: zero-divisor-and-log-domain, the user's "yes check add", 2026-12-12); ages 30, 40, 25, 35
+        // and 30: age - 30 is 0 for IDs 1, 6
         String divided = AGED + "->extend(~q: r|$r.age->toOne() / ($r.age->toOne() - 30.0))->select(~[ID, q])";
         org.junit.jupiter.api.Assertions.assertThrows(Exception.class,
                 () -> Lean.run(MODEL, divided, SqlIslandCases.RUNTIME, session));

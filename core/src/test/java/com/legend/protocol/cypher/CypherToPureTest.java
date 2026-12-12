@@ -485,6 +485,24 @@ class CypherToPureTest {
     }
 
     @Test
+    void aFloatsQuotientByZeroAndItsLogAtOrBelowZeroAreNeo4jsNotARaise() {
+        // Pure's divide and log refuse a zero divisor and a value at or below 0 (register:
+        // zero-divisor-and-log-domain); Neo4j answers as Java does, an infinity or NaN (S60). The island writes Neo4j's
+        // answer there, and Pure's own call only where it is defined: a divisor tested against 0 unless it is a zero
+        // literal, a log taken only above 0
+        String byRow = pure("MATCH (p:Person) RETURN 1.5 / p.age AS q");
+        assertTrue(byRow.contains("== 0.0, |if(") && byRow.contains("parseFloat('Infinity')")
+                && byRow.contains("parseFloat('-Infinity')") && byRow.contains("parseFloat('NaN')")
+                && byRow.contains("/ $p.age->toOne()"), byRow);
+        String byZero = pure("RETURN 1.5 / 0.0 AS q");
+        assertTrue(byZero.contains("parseFloat('Infinity')") && !byZero.contains(" / "), byZero);
+        assertTrue(pure("RETURN 1.5 / 2 AS q").contains("toFloat(1.5) / 2"), pure("RETURN 1.5 / 2 AS q"));
+        String log = pure("MATCH (p:Person) RETURN log(p.age) AS l");
+        assertTrue(log.contains("> 0.0, |$p.age->toOne()->log()") && log.contains("parseFloat('-Infinity')")
+                && log.contains("parseFloat('NaN')"), log);
+    }
+
+    @Test
     void aProcedureCallIsTheModelsFunctionOverItsArgumentsJoinedToTheRows() {
         // standalone: the function's relation, every output; after rows: the rows laterally joined to the relation
         // of each row's arguments, the yielded outputs under their aliases (the study's §12.60)
@@ -1609,7 +1627,9 @@ class CypherToPureTest {
         assertTrue(mixed.contains("->toMany(@meta::pure::metamodel::variant::Variant)"), mixed);
         // a float divided by a zero literal inside a list (the study's §12.79): the database's own JSON of it
         String nan = pure("MATCH (p:Person) RETURN [1.5, 0.0 / 0.0] AS l");
-        assertTrue(nan.contains("toVariant(toFloat(0.0) / toFloat(0.0))->toString()"), nan);
+        // (0.0 / 0.0 is Neo4j's NaN, written as such: Pure's divide refuses a zero divisor, register:
+        // zero-divisor-and-log-domain)
+        assertTrue(nan.contains("parseFloat('NaN')))->toVariant()->toString()"), nan);
     }
 
     @Test
