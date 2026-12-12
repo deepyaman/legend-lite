@@ -1629,7 +1629,8 @@ class CypherToPureTest {
         String nan = pure("MATCH (p:Person) RETURN [1.5, 0.0 / 0.0] AS l");
         // (0.0 / 0.0 is Neo4j's NaN, written as such: Pure's divide refuses a zero divisor, register:
         // zero-divisor-and-log-domain)
-        assertTrue(nan.contains("parseFloat('NaN')))->toVariant()->toString()"), nan);
+        // inside a list it is the token DuckDB's JSON writes, which Postgres's JSON refuses (S60)
+        assertTrue(nan.contains("|'-Infinity', |'NaN')") && !nan.contains("toVariant"), nan);
     }
 
     @Test

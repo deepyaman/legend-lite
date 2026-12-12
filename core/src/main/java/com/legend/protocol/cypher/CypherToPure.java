@@ -539,11 +539,27 @@ public final class CypherToPure {
     }
 
     /** A list's or map's element's JSON text, {@code one} the value of {@code t} present: {@link #jsonText}; a
-     *  float divided by a zero literal ({@link NotANumber}) the database's own JSON of it, NaN or an infinity, which
-     *  no JSON number spells (DuckDB's writes {@code NaN}, {@code Infinity}; the study's §12.79). */
+     *  float that may not be finite ({@link NotANumber}) the same where it is finite, else the token no JSON number
+     *  spells, {@code NaN}, {@code Infinity} or {@code -Infinity}, as DuckDB's JSON writes and reads it (the study's
+     *  §12.79). A database whose JSON holds no such number refuses to read it: Postgres refuses the list, as it
+     *  refused the division before Pure's divide did (S60), where its own JSON would spell the float as the string
+     *  {@code 'NaN'}. */
     private static ValueSpecification elementText(ValueSpecification one, Tx t, String name, Pos pos) {
-        return t.detail() instanceof NotANumber ? call("toString", call("toVariant", one))
-                : jsonText(one, t.kind(), name, pos);
+        if (!(t.detail() instanceof NotANumber nan)) {
+            return jsonText(one, t.kind(), name, pos);
+        }
+        // (an infinity is equal to itself on every database; NaN is not tested: DuckDB and Postgres order it above
+        // every number and equal to itself, S60)
+        ValueSpecification token = call("if", call("equal", one, call("parseFloat", new CString("Infinity"))),
+                thunk(new CString("Infinity")), thunk(call("if", call("equal", one,
+                        call("parseFloat", new CString("-Infinity"))), thunk(new CString("-Infinity")),
+                        thunk(new CString("NaN")))));
+        if (nan.never()) {
+            return token;
+        }
+        ValueSpecification finite = call("equal", AppliedFunction.infixRun("minus", List.of(one, one)),
+                new CFloat(0.0));
+        return call("if", finite, thunk(jsonText(one, t.kind(), name, pos)), thunk(token));
     }
 
     /** A property value's JSON text, as the database spells it: a number's or a boolean's spelling (a whole float
@@ -10196,10 +10212,11 @@ public final class CypherToPure {
         };
     }
 
-    /** The mark of a float divided by a zero literal: NaN or an infinity in Neo4j. Inside a list or map it is the
-     *  Variant the database builds of it (the study's §12.79): DuckDB's JSON writes {@code NaN}, {@code Infinity},
-     *  {@code -Infinity}, which no JSON number spells; Postgres's division raises first (S60). */
-    private record NotANumber() implements com.legend.protocol.sql.InputDialect.TypeDetail {
+    /** The mark of a float that may not be finite, a quotient by what may be zero or a log: NaN or an infinity in
+     *  Neo4j. Inside a list or map it is written as the token no JSON number spells ({@link #elementText}; the
+     *  study's §12.79): {@code NaN}, {@code Infinity}, {@code -Infinity}, as DuckDB's JSON writes them; Postgres's
+     *  JSON refuses them (S60). {@code never}: it is never finite (a quotient by a zero literal). */
+    private record NotANumber(boolean never) implements com.legend.protocol.sql.InputDialect.TypeDetail {
     }
 
     /** The mark of a projected column whose value is a typed null constant (a property no class declares, a null the
@@ -10244,13 +10261,17 @@ public final class CypherToPure {
     }
 
     /** Whether an expression is a zero literal ({@code 0}, {@code 0.0}). */
-    /** Neo4j's float {@code x / 0}: Infinity where x is above zero, -Infinity below, NaN of a zero or a NaN (Java's
-     *  division; the study's §12.79). The database's parse of the three spellings, as {@link #numberKey}'s. */
+    /** Neo4j's float {@code x / 0}: Infinity where x is above zero, -Infinity below, NaN of a zero; a dividend that
+     *  is not finite is its own quotient (an infinity or NaN; Java's division, the study's §12.79). Finite is tested
+     *  first ({@code x - x = 0}), since DuckDB and Postgres order NaN above every number (S60). The database's parse
+     *  of the three spellings, as {@link #numberKey}'s. */
     private static ValueSpecification byZero(ValueSpecification x) {
-        return call("if", call("greaterThan", x, new CFloat(0.0)), thunk(call("parseFloat", new CString("Infinity"))),
-                thunk(call("if", call("lessThan", x, new CFloat(0.0)),
-                        thunk(call("parseFloat", new CString("-Infinity"))),
+        ValueSpecification signed = call("if", call("greaterThan", x, new CFloat(0.0)),
+                thunk(call("parseFloat", new CString("Infinity"))), thunk(call("if", call("lessThan", x,
+                        new CFloat(0.0)), thunk(call("parseFloat", new CString("-Infinity"))),
                         thunk(call("parseFloat", new CString("NaN"))))));
+        return call("if", call("equal", AppliedFunction.infixRun("minus", List.of(x, x)), new CFloat(0.0)),
+                thunk(signed), thunk(x));
     }
 
     /** {@code v} as a Float: itself where it is one already. */
@@ -10696,11 +10717,11 @@ public final class CypherToPure {
                     return byLiteralZero ? byZero : call("if", call("equal", asFloat(v.get(1), r.kind()),
                             new CFloat(0.0)), thunk(byZero), thunk(call("divide", v.get(0), v.get(1))));
                 });
-                if (byLiteralZero) {
-                    // (NaN or an infinity in Neo4j: marked, so a list or map holding it refuses by name -- Postgres's
-                    // division raises, and its JSON holds neither)
+                if (!byLiteralNonZero) {
+                    // (it may be NaN or an infinity: marked, so a list or map holding it writes the token DuckDB's
+                    // JSON writes, which Postgres's JSON holds no number for and refuses: elementText)
                     yield new Tx(quotient.vs(), quotient.kind(), quotient.nullable(), quotient.whenFalse(),
-                            new NotANumber());
+                            new NotANumber(byLiteralZero));
                 }
                 yield quotient;
             }
@@ -10726,7 +10747,7 @@ public final class CypherToPure {
                                 thunk(nan), thunk(rem)) : rem;
                     });
                     yield spelledZero ? new Tx(remainder.vs(), remainder.kind(), remainder.nullable(),
-                            remainder.whenFalse(), new NotANumber()) : remainder;
+                            remainder.whenFalse(), new NotANumber(true)) : remainder;
                 }
                 if (!(r.vs() instanceof CInteger ci && ci.value().longValue() != 0)) {
                     // (a literal divisor that is not zero lowers without the divide-by-zero guard)
@@ -11656,13 +11677,15 @@ public final class CypherToPure {
             throw CypherErrors.invalid("Type mismatch: expected Float or Integer but was " + cypherType(t.kind()),
                     c.pos());
         }
-        return strict(Kind.FLOAT, List.of(t), x -> {
+        Tx log = strict(Kind.FLOAT, List.of(t), x -> {
             ValueSpecification f = asFloat(x.get(0), t.kind());
             return call("if", call("greaterThan", f, new CFloat(0.0)), thunk(call("log", x.get(0))),
                     thunk(call("if", call("equal", f, new CFloat(0.0)),
                             thunk(call("parseFloat", new CString("-Infinity"))),
                             thunk(call("parseFloat", new CString("NaN"))))));
         });
+        // (it may be NaN or an infinity: marked as a quotient by zero is, for a list or map holding it)
+        return new Tx(log.vs(), log.kind(), log.nullable(), log.whenFalse(), new NotANumber(false));
     }
 
     /** {@code ceil}, {@code floor}, {@code round}: a float, as Cypher's are (Pure's give an integer). Neo4j's round
@@ -12108,11 +12131,15 @@ public final class CypherToPure {
                     + " not supported yet (the Variant spells it as text)", pos);
         }
         ValueSpecification v = SqlToPure.valueOf(t);
+        // a float that may not be finite: the Variant of its JSON token (elementText), which Postgres's JSON refuses
+        // where its toVariant would spell NaN as the string 'NaN' (S60)
+        java.util.function.Function<ValueSpecification, ValueSpecification> variant = t.detail() instanceof NotANumber
+                ? one -> call("fromJson", elementText(one, t, "a value", pos)) : one -> call("toVariant", one);
         if (!t.nullable()) {
-            return Tx.value(call("toVariant", v), Kind.JSON, false);
+            return Tx.value(variant.apply(v), Kind.JSON, false);
         }
         return Tx.value(call("if", call("isEmpty", v), thunk(SqlToPure.nullOf(Kind.JSON).vs()),
-                thunk(call("toVariant", call("toOne", v)))), Kind.JSON, true);
+                thunk(variant.apply(call("toOne", v)))), Kind.JSON, true);
     }
 
     /** The shape of a value the database holds as a Variant, where its spelling says it (the study's §12.43): a

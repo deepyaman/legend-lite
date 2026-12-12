@@ -1,8 +1,8 @@
 # The #Cypher{...}# island's floats that are not finite inside lists and maps (docs/CYPHER_STUDY_2026_10_15.md
 # §12.79): a float divided by a zero literal is NaN or an infinity in Neo4j; inside a list or map it is the Variant
 # the database builds of it (DuckDB's JSON writes NaN, Infinity and -Infinity), ordered as Cypher orders numbers
-# (Infinity after them, NaN after Infinity). Postgres's float division raises on a zero divisor where Neo4j answers
-# (S60, judged against that error). Each case is judged by Neo4j's answer in neo4j-answers.jsonl
+# (Infinity after them, NaN after Infinity). The island writes such a value as the JSON token DuckDB's JSON writes,
+# which Postgres's JSON refuses (S60, judged against that error; until 2026-12-12 Postgres's division raised first). Each case is judged by Neo4j's answer in neo4j-answers.jsonl
 # (tools/neo4j-oracle/snap.sh --write --only 'lite/nonfinite/*'), keyed lite/nonfinite/<id>.
 tests:
   - id: nan_in_a_returned_list
