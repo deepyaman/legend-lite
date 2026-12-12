@@ -56,14 +56,17 @@ final class KeyedCounts {
             SqlFn.LESS_EQUAL, SqlFn.GREATER, SqlFn.GREATER_EQUAL));
 
     /**
-     * {@code q} with each CASE arm a count the fold made 1 decides, decided (2026-12-12, the review of the SQL's
-     * guards: of the documents' 246 library checks, 149 read such a count). The library's check reads its count by
-     * name one level up -- {@code CASE WHEN t.n > 1 THEN <raise> ELSE TRUE END}, {@code n} a projection {@code 1 AS n}
-     * below -- so the literal left it a check that can never raise. An arm's condition that compares two whole numbers
-     * (a literal, or a column a select below defines as one: {@link Definitions}) is that comparison's value (the
-     * folds ruling: a whole number's token is its value), as is an AND one of whose conjuncts it decides FALSE where
-     * every other compares or NULL-tests columns and literals; {@link ConstantArms} then drops the arm. Every database answers so:
-     * the arm was never taken, nor raised.
+     * {@code q} with each CASE arm whole numbers decide never taken, dropped (2026-12-12, the review of the SQL's
+     * guards: of the documents' 246 library checks, 149 read a count the fold made 1). The library's check reads its
+     * count by name one level up -- {@code CASE WHEN t.n > 1 THEN <raise> ELSE TRUE END}, {@code n} a projection
+     * {@code 1 AS n} below -- so the literal left it a check that can never raise. Any CASE in the statement is read
+     * so: a WHEN that compares two whole numbers (a literal, or a column a select below defines as one:
+     * {@link Definitions}; the folds ruling: a whole number's token is its value) and is FALSE, or an AND one of whose
+     * conjuncts is such a FALSE where every other compares or NULL-tests columns and literals, is FALSE, and
+     * {@link ConstantArms} drops the arm. Only FALSE is decided where a column is read: a column reached through the
+     * NULL side of an outer join is NULL on an unmatched row, and a WHEN that is NULL is not taken, as one that is
+     * FALSE is not -- but TRUE would be (the audit of #271). Every database answers so: the arm was never taken, nor
+     * raised.
      */
     static SqlQuery deadChecks(SqlQuery q) {
         Definitions defs = Definitions.of(q);
@@ -113,13 +116,17 @@ final class KeyedCounts {
         if (a == null || b == null) {
             return null;
         }
-        return new SqlExpr.BoolLit(switch (cmp.fn()) {
+        boolean value = switch (cmp.fn()) {
             case LESS -> a < b;
             case LESS_EQUAL -> a <= b;
             case GREATER -> a > b;
             case GREATER_EQUAL -> a >= b;
             default -> throw new IllegalStateException("not an order comparison: " + cmp.fn());
-        });
+        };
+        // TRUE only of two literals: a column may be NULL on a row an outer join pads, where the WHEN is not taken
+        boolean readsAColumn = !(ungrouped(cmp.args().get(0)) instanceof SqlExpr.IntLit)
+                || !(ungrouped(cmp.args().get(1)) instanceof SqlExpr.IntLit);
+        return value && readsAColumn ? null : new SqlExpr.BoolLit(value);
     }
 
     /** {@code e}'s whole number: a literal, or a column a select below defines as one; null otherwise. */
@@ -132,7 +139,8 @@ final class KeyedCounts {
     }
 
     /** Whether {@code e} is an order comparison or a NULL test of columns and literals: one that raises nothing on any
-     *  database (the library's check of two lines meeting tests both counts present, then both above 1). */
+     *  database, since strict typing compares only values of one family (the library's check of two lines meeting
+     *  tests both counts present, then both above 1). */
     private static boolean plainComparison(SqlExpr e) {
         return ungrouped(e) instanceof SqlExpr.Call cmp
                 && (ORDER.contains(cmp.fn()) || cmp.fn() == SqlFn.IS_NULL || cmp.fn() == SqlFn.IS_NOT_NULL)

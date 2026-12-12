@@ -41,7 +41,8 @@ final class Definitions {
         new com.legend.sql.SqlRewriter() {
             @Override
             protected SqlSource source(SqlSource s) {
-                if (!(s instanceof SqlSource.Join) && !(s instanceof SqlSource.Dual) && sources.put(s.alias(), s) != null) {
+                if (!(s instanceof SqlSource.Join) && !(s instanceof SqlSource.Dual)
+                        && sources.put(s.alias(), s) != null) {
                     twice.add(s.alias());
                 }
                 return s;

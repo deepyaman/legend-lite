@@ -89,6 +89,22 @@ class KeyedCountsTest {
                 col("t6", "c0"), new SqlExpr.Case(List.of(new SqlExpr.Case.When(meet, raise)), new SqlExpr.BoolLit(true),
                         SqlExpr.Reason.OPERATOR)), KEYS);
         assertEquals(new SqlExpr.BoolLit(true), meeting.projections().get(1).expr());
+        // a column defined as 1 below, read through the NULL side of an outer join, is NULL on an unmatched row: a
+        // WHEN it would make TRUE stays (TRUE would take the arm where NULL did not; the audit of #271), one it makes
+        // FALSE is dropped (FALSE is not taken, as NULL is not)
+        SqlSelect constant = select(prices("t1"), null, col("t1", "symbol"), new SqlExpr.IntLit(1));
+        SqlSource joined = new SqlSource.Join(new SqlSource.Subselect(inner, "t6", null),
+                new SqlSource.Subselect(constant, "r", null), SqlSource.Join.Kind.LEFT,
+                SqlExpr.Call.of(SqlFn.EQUAL, col("t6", "c0"), col("r", "c0")));
+        SqlExpr matched = new SqlExpr.Case(List.of(new SqlExpr.Case.When(SqlExpr.Call.of(SqlFn.GREATER_EQUAL,
+                col("r", "c1"), new SqlExpr.IntLit(1)), new SqlExpr.BoolLit(true))), new SqlExpr.BoolLit(false),
+                SqlExpr.Reason.OPERATOR);
+        SqlExpr padCheck = new SqlExpr.Case(List.of(new SqlExpr.Case.When(SqlExpr.Call.of(SqlFn.GREATER,
+                col("r", "c1"), new SqlExpr.IntLit(1)), raise)), new SqlExpr.BoolLit(true), SqlExpr.Reason.OPERATOR);
+        SqlSelect padded = (SqlSelect) KeyedCounts.fold(select(joined, null, col("t6", "c1"), matched, padCheck),
+                KEYS);
+        assertEquals(matched, padded.projections().get(1).expr(), padded.toString());
+        assertEquals(new SqlExpr.BoolLit(true), padded.projections().get(2).expr(), padded.toString());
     }
 
     @Test
