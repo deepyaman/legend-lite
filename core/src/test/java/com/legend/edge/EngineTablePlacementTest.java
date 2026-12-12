@@ -147,6 +147,9 @@ class EngineTablePlacementTest {
         STORE_BOUND.put("a literal start of 0, two arguments", cut("substring(0)"));
         STORE_BOUND.put("a computed index", cut("substr(1, $r.NAME->toOne()->length() + 1)"));
         STORE_BOUND.put("trim", cut("trim()"));
+        // a log at or below 0: legend-engine's SQL is the bare ln, the database's own answer (census class A, as sqrt's;
+        // the audit of #268, 2026-12-12), where legend-pure's edition writes Pure's check
+        STORE_BOUND.put("log", "|" + TABLE + "->extend(~a: r|log($r.ID->toOne()))->select(~[a])->from(t::RT)");
         STORE_BOUND.put("toOne of an operand that is always empty",
                 "|" + TABLE + "->limit(1)->extend(~o: r|[]->cast(@Integer)->toOne())->select(~[o])->from(t::RT)");
         STORE_BOUND.put("a literal inside the routed query",

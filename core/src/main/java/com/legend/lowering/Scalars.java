@@ -503,7 +503,8 @@ final class Scalars {
         // Math (ROUND is banker's per the semantics contract).
         for (var e : Map.ofEntries(
                 Map.entry(Pure.AT_MATH_CBRT, SqlFn.CBRT),
-                Map.entry(Pure.AT_MATH_EXP, SqlFn.EXP), Map.entry(Pure.AT_MATH_LOG, SqlFn.LN),
+                Map.entry(Pure.AT_MATH_EXP, SqlFn.EXP),
+                // (log: its domain guard's rule, with sqrt's below)
                 Map.entry(Pure.AT_MATH_LOG10, SqlFn.LOG10), Map.entry(Pure.AT_MATH_POW, SqlFn.POW),
                 Map.entry(Pure.AT_MATH_PI, SqlFn.PI),
                 Map.entry(Pure.AT_MATH_SIN, SqlFn.SIN), Map.entry(Pure.AT_MATH_COS, SqlFn.COS),
@@ -1724,6 +1725,20 @@ final class Scalars {
                         SqlExpr.Call.of(SqlFn.SQRT, args.get(0)));
             });
         }
+        // log of a value at or below 0 RAISES, as legend-pure's interpreter does (Log.java: an infinite or NaN result;
+        // the review of the SQL's guards, 2026-12-12, the user's "yes check add"), where a database refuses in words of
+        // its own (DuckDB 1.5.6, H2, Postgres, Snowflake) or answers NULL (SQLite). A literal above 0 needs no check.
+        // legend-engine's log inside a store query writes none: the database's own answer (census class A, as sqrt's)
+        for (com.legend.model.FunctionId f : com.legend.model.FunctionId.all(Pure.AT_MATH_LOG,
+                Pure.AT_LEGEND_LITE_LOG_AS_THE_DATABASE)) {
+            RULES.put(f, (n, args) -> NullGuards.positive(args.get(0)) ? SqlExpr.Call.of(SqlFn.LN, args.get(0))
+                    : guarded(n,
+                            SqlExpr.Call.of(SqlFn.LESS_EQUAL,
+                                    new SqlExpr.Cast(args.get(0), SqlType.Scalar.DOUBLE, SqlExpr.Reason.OPERATOR),
+                                    new SqlExpr.IntLit(0)),
+                            new SqlExpr.RaiseText(com.legend.sql.RaiseKind.LOG_OUT_OF_DOMAIN, List.of()),
+                            SqlExpr.Call.of(SqlFn.LN, args.get(0))));
+        }
         // acos and asin outside [-1, 1] RAISE, as legend-pure does ("Unable to compute acos of 2.0"; the user's ruling
         // of 2026-11-25, register S119 reopened for these two: until then the database's NaN, or its own refusal where
         // it holds none). The condition is the database's, over the row's value. A door whose table does not write
@@ -2818,6 +2833,7 @@ final class Scalars {
             java.util.Collections.unmodifiableSet(new java.util.LinkedHashSet<>(com.legend.model.FunctionId.all(
                     Pure.AT_LEGEND_LITE_DIVIDE_AS_THE_DATABASE, Pure.AT_LEGEND_LITE_REM_AS_THE_DATABASE,
                     Pure.AT_LEGEND_LITE_QUOTIENT_AS_THE_DATABASE, Pure.AT_LEGEND_LITE_SQRT_AS_THE_DATABASE,
+                    Pure.AT_LEGEND_LITE_LOG_AS_THE_DATABASE,
                     Pure.AT_LEGEND_LITE_ASIN_AS_THE_DATABASE, Pure.AT_LEGEND_LITE_ACOS_AS_THE_DATABASE,
                     Pure.AT_LEGEND_LITE_BIT_SHIFT_LEFT_AS_THE_DATABASE, Pure.AT_LEGEND_LITE_BIT_SHIFT_RIGHT_AS_THE_DATABASE,
                     Pure.AT_LEGEND_LITE_RANGE_AS_THE_DATABASE, Pure.AT_LEGEND_LITE_TO_ONE_AS_THE_DATABASE)));

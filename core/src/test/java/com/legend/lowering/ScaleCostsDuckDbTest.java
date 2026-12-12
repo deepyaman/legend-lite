@@ -201,6 +201,34 @@ class ScaleCostsDuckDbTest {
     }
 
     @Test
+    @DisplayName("a Float division by zero and a log of 0 raise, as legend-pure does; a guarded division writes no check")
+    void aFloatDivisionByZeroAndALogOfZeroRaise() throws SQLException {
+        // legend-pure raises for a zero divisor of every number and for a log at or below 0, in its own words, where
+        // DuckDB 1.5.6 answers inf for a Float divided by zero and refuses ln(0) in words of its own ("cannot take
+        // logarithm of zero"): each raise here is Pure's (register: zero-divisor-and-log-domain, the user's "yes check
+        // add", 2026-12-12); ages 30, 40, 25, 35 and 30: age - 30 is 0 for IDs 1, 6
+        String divided = AGED + "->extend(~q: r|$r.age->toOne() / ($r.age->toOne() - 30.0))->select(~[ID, q])";
+        Exception byZero = org.junit.jupiter.api.Assertions.assertThrows(Exception.class,
+                () -> Lean.run(MODEL, divided, SqlIslandCases.RUNTIME, session));
+        assertTrue(String.valueOf(byZero.getMessage()).contains("Division by zero"), byZero.getMessage());
+        String logged = AGED + "->extend(~l: r|log($r.age->toOne() - 30))->select(~[ID, l])";
+        Exception ofZero = org.junit.jupiter.api.Assertions.assertThrows(Exception.class,
+                () -> Lean.run(MODEL, logged, SqlIslandCases.RUNTIME, session));
+        assertTrue(String.valueOf(ofZero.getMessage()).contains("The log result overflows Java's Double.MAX_VALUE"),
+                ofZero.getMessage());
+        // the program's own guard answers NULL where the divisor is 0: the division's check can never fire there, and
+        // the division is written x / NULLIF(d, 0), as before (NullGuards.lean, unguarded)
+        String guarded = AGED + "->extend(~q: r|if(($r.age->toOne() - 30) == 0, |[], |$r.age->toOne() / ($r.age->toOne()"
+                + " - 30)))->select(~[ID, q])->sort(~ID->ascending())";
+        assertEquals(0, count(renderQuery(guarded), "LG#"), renderQuery(guarded));
+        List<Object> qs = new ArrayList<>();
+        for (List<Object> row : Lean.run(MODEL, guarded, SqlIslandCases.RUNTIME, session).rows()) {
+            qs.add(row.get(1) == null ? null : ((Number) row.get(1)).doubleValue());
+        }
+        assertEquals(java.util.Arrays.asList(null, 4.0, -5.0, 7.0, null), qs);
+    }
+
+    @Test
     @DisplayName("an unread column that moves a date is dropped")
     void anUnreadColumnThatMovesADateIsDropped() throws SQLException {
         // a date moved by a period raises only where the database cannot hold the answer (SQLite and MariaDB past

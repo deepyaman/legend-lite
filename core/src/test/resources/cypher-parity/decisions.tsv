@@ -3,12 +3,12 @@
 # Neo4j's answer: a JSON list of rows in the TCK's value grammar, ERROR (the database raises where Neo4j answers), or
 # - (Neo4j's answer judges that lane). A decision for a case that is gone fails the guards.
 # key<TAB>register row<TAB>duckdb<TAB>postgres
-tck/expressions/comparison/Comparison1/[8] Equality and inequality of NaN #1	S60	-	ERROR
-tck/expressions/comparison/Comparison1/[8] Equality and inequality of NaN #2	S60	-	ERROR
-tck/expressions/comparison/Comparison1/[8] Equality and inequality of NaN #3	S60	[["true", "false"]]	ERROR
-tck/expressions/comparison/Comparison2/[5] Comparing NaN #1	S60	[["true", "true", "false", "false"]]	ERROR
-tck/expressions/comparison/Comparison2/[5] Comparing NaN #2	S60	[["true", "true", "false", "false"]]	ERROR
-tck/expressions/comparison/Comparison2/[5] Comparing NaN #3	S60	[["false", "true", "false", "true"]]	ERROR
+tck/expressions/comparison/Comparison1/[8] Equality and inequality of NaN #1	S60	-	-
+tck/expressions/comparison/Comparison1/[8] Equality and inequality of NaN #2	S60	-	-
+tck/expressions/comparison/Comparison1/[8] Equality and inequality of NaN #3	S60	[["true", "false"]]	[["true", "false"]]
+tck/expressions/comparison/Comparison2/[5] Comparing NaN #1	S60	[["true", "true", "false", "false"]]	[["true", "true", "false", "false"]]
+tck/expressions/comparison/Comparison2/[5] Comparing NaN #2	S60	[["true", "true", "false", "false"]]	[["true", "true", "false", "false"]]
+tck/expressions/comparison/Comparison2/[5] Comparing NaN #3	S60	[["false", "true", "false", "true"]]	[["false", "true", "false", "true"]]
 tck/clauses/return-orderby/ReturnOrderBy1/[11] ORDER BY should order distinct types in the expected order	S60	-	ERROR
 tck/clauses/return-orderby/ReturnOrderBy1/[12] ORDER BY DESC should order distinct types in the expected order	S60	-	ERROR
 tck/clauses/with-orderBy/WithOrderBy1/[21] Sort distinct types in ascending order	S60	-	ERROR
