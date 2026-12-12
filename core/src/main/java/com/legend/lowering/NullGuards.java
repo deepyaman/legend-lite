@@ -159,7 +159,8 @@ final class NullGuards {
     /** {@code NULLIF(d, 0)} where {@code d} (under its casts) is one of {@code zeros}, else null. */
     private static @com.legend.base.Nullable SqlExpr divisorOf(SqlExpr d, java.util.Map<SqlExpr, SqlExpr> zeros) {
         SqlExpr inner = d;
-        while (inner instanceof SqlExpr.Cast c && SqlExpr.raisesNothing(c) || inner instanceof SqlExpr.Group) {
+        while (inner instanceof SqlExpr.Cast c && SqlExpr.raisesNothing(c) && keepsZeros(c)
+                || inner instanceof SqlExpr.Group) {
             inner = inner instanceof SqlExpr.Cast c ? c.value() : ((SqlExpr.Group) inner).inner();
         }
         SqlExpr z = zeros.get(inner);
@@ -182,7 +183,7 @@ final class NullGuards {
         };
     }
 
-    /** {@code e} under its casts and parentheses. */
+    /** {@code e} under its parentheses and the casts that keep its zeros ({@link #keepsZeros}). */
     private static SqlExpr unwrapped(SqlExpr e) {
         SqlExpr inner = e;
         while (inner instanceof SqlExpr.Cast c && SqlExpr.raisesNothing(c) && keepsZeros(c)
@@ -323,19 +324,21 @@ final class NullGuards {
         }
     }
 
-    /** Whether {@code e} is a literal above zero, or a sum, product or quotient of such (through casts and
-     *  parentheses): a decay factor {@code 13 / 14} whose log a word takes (the review of the SQL's guards, 2026-12-12:
-     *  each literal's sign read, as the folds ruling's amendment of that day allows, nothing computed). */
+    /** Whether {@code e} is a literal above zero (through casts that keep zeros and parentheses), a sum of such, or a
+     *  product or quotient of whole numbers above zero: a decay factor {@code 13 / 14} whose log a word takes (the
+     *  review of the SQL's guards, 2026-12-12: each literal's sign read, as the folds ruling's amendment of that day
+     *  allows, nothing computed). A product or quotient of other numbers is not: {@code 1.0e-200 * 1.0e-200}
+     *  underflows to 0 (the audit of #268); one of whole numbers cannot (its least quotient is about 1e-19). */
     static boolean positive(SqlExpr e) {
         return switch (unwrapped(e)) {
             case SqlExpr.IntLit i -> i.value() > 0;
             case SqlExpr.FloatLit f -> f.value() > 0;
             case SqlExpr.DecimalLit dl -> dl.value().signum() > 0;
-            // a sum of positives is above its largest term; a product only of whole numbers, which cannot underflow to
-            // 0 (1.0e-200 * 1.0e-200 does: the audit of #268); a quotient never (a large divisor underflows it)
+            // a sum of positives is above its largest term; a product or quotient only of whole numbers, which cannot
+            // underflow to 0 (1.0e-200 * 1.0e-200 does: the audit of #268)
             case SqlExpr.Call c when c.fn() == SqlFn.PLUS && c.args().size() == 2 ->
                     positive(c.args().get(0)) && positive(c.args().get(1));
-            case SqlExpr.Call c when c.fn() == SqlFn.TIMES && c.args().size() == 2 ->
+            case SqlExpr.Call c when (c.fn() == SqlFn.TIMES || c.fn() == SqlFn.DIVIDE) && c.args().size() == 2 ->
                     c.args().stream().allMatch(a -> unwrapped(a) instanceof SqlExpr.IntLit i && i.value() > 0);
             default -> false;
         };
