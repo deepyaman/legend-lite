@@ -48,8 +48,8 @@ final class DecimalKindRules {
     }
 
     static SqlExpr divide(TypedNativeCall n, List<SqlExpr> args) {
-        // A division by zero RAISES, of every number (Part-1 fix, 2026-08-26, for INTEGER / INTEGER: the interpreted
-        // accumulator divides integers through BigDecimal, ArithmeticException; the review of the SQL's guards,
+        // A division by zero RAISES, of every number (Part-1 fix, 2026-08-26, for INTEGER / INTEGER: the interpreter's
+        // double lane gives Infinity, which no Pure Float holds; the review of the SQL's guards,
         // 2026-12-12, the user's "yes check add", for a Float's and a Decimal's: legend-pure's compiled divide raises
         // for any zero divisor, CompiledSupport.divide, where a database answers infinity, NULL or a refusal in words
         // of its own). A divisor that can never be 0 needs no check (NullGuards.nonZero: a literal other than 0 -- its

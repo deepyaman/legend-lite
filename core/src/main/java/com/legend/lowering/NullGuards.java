@@ -5,6 +5,7 @@ package com.legend.lowering;
 
 import com.legend.sql.SqlExpr;
 import com.legend.sql.SqlFn;
+import com.legend.sql.TypeFact;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -184,21 +185,45 @@ final class NullGuards {
     /** {@code e} under its casts and parentheses. */
     private static SqlExpr unwrapped(SqlExpr e) {
         SqlExpr inner = e;
-        while (inner instanceof SqlExpr.Cast c && SqlExpr.raisesNothing(c) || inner instanceof SqlExpr.Group) {
+        while (inner instanceof SqlExpr.Cast c && SqlExpr.raisesNothing(c) && keepsZeros(c)
+                || inner instanceof SqlExpr.Group) {
             inner = inner instanceof SqlExpr.Cast c ? c.value() : ((SqlExpr.Group) inner).inner();
         }
         return inner;
     }
 
+    /** Whether a cast keeps its value's zeros and signs, so the zero and positivity reasoning here may see through it:
+     *  to a number from a whole number, from a decimal to a double or to a decimal of no smaller scale, or a double to
+     *  a double. A cast that rounds (a double to a decimal or a whole number, a decimal to a smaller scale) can make a
+     *  value that is not 0 zero, and is never seen through (the audit of #268: a Float's toDecimal of age / 1.0e20). */
+    private static boolean keepsZeros(SqlExpr.Cast c) {
+        com.legend.sql.SqlType from = c.value().type() instanceof TypeFact.Typed t ? t.type() : null;
+        com.legend.sql.SqlType to = c.target();
+        boolean toNumber = to == com.legend.sql.SqlType.Scalar.INTEGER || to == com.legend.sql.SqlType.Scalar.BIGINT
+                || to == com.legend.sql.SqlType.Scalar.HUGEINT || to == com.legend.sql.SqlType.Scalar.DOUBLE
+                || to instanceof com.legend.sql.SqlType.Decimal;
+        if (from == com.legend.sql.SqlType.Scalar.INTEGER || from == com.legend.sql.SqlType.Scalar.BIGINT
+                || from == com.legend.sql.SqlType.Scalar.HUGEINT) {
+            return toNumber;
+        }
+        if (from instanceof com.legend.sql.SqlType.Decimal d) {
+            return to == com.legend.sql.SqlType.Scalar.DOUBLE
+                    || to instanceof com.legend.sql.SqlType.Decimal wider && wider.scale() >= d.scale();
+        }
+        return from == com.legend.sql.SqlType.Scalar.DOUBLE && to == com.legend.sql.SqlType.Scalar.DOUBLE;
+    }
+
     /** A division that raises nothing and is NULL for a NULL operand on every database: its divisor a
      *  {@code NULLIF(..., 0)}, a literal other than zero, or a {@code GREATEST} of a literal above zero (at least that
-     *  literal, or NULL: never zero -- timeseries::bounded's {@code c / max(1.0, abs(c))}). */
+     *  literal, or NULL: never zero -- timeseries::bounded's {@code c / max(1.0, abs(c))}); {@link #nonZero} accepts
+     *  more. */
     private static boolean safeDivisor(SqlExpr.Call div) {
         return nonZero(div.args().get(1));
     }
 
-    /** Whether {@code d} can never be 0: a {@code NULLIF(..., 0)}, a literal other than zero, or a {@code GREATEST} of
-     *  a literal above zero (a division by it needs no zero check: DecimalKindRules). */
+    /** Whether {@code d} can never be 0, so a division by it needs no zero check (DecimalKindRules): a value above 0
+     *  ({@link #positive}), a {@code NULLIF(..., 0)} or its CASE form, a literal other than zero, or a {@code GREATEST}
+     *  of a literal above zero. */
     static boolean nonZero(SqlExpr d) {
         return positive(d) || nullWhereZeroCase(unwrapped(d)) || d instanceof SqlExpr.Call n && n.fn() == SqlFn.NULLIF && n.args().size() == 2 && zero(n.args().get(1))
                 || (d instanceof SqlExpr.IntLit || d instanceof SqlExpr.FloatLit || d instanceof SqlExpr.DecimalLit)
@@ -306,8 +331,12 @@ final class NullGuards {
             case SqlExpr.IntLit i -> i.value() > 0;
             case SqlExpr.FloatLit f -> f.value() > 0;
             case SqlExpr.DecimalLit dl -> dl.value().signum() > 0;
-            case SqlExpr.Call c when (c.fn() == SqlFn.PLUS || c.fn() == SqlFn.TIMES || c.fn() == SqlFn.DIVIDE)
-                    && c.args().size() == 2 -> positive(c.args().get(0)) && positive(c.args().get(1));
+            // a sum of positives is above its largest term; a product only of whole numbers, which cannot underflow to
+            // 0 (1.0e-200 * 1.0e-200 does: the audit of #268); a quotient never (a large divisor underflows it)
+            case SqlExpr.Call c when c.fn() == SqlFn.PLUS && c.args().size() == 2 ->
+                    positive(c.args().get(0)) && positive(c.args().get(1));
+            case SqlExpr.Call c when c.fn() == SqlFn.TIMES && c.args().size() == 2 ->
+                    c.args().stream().allMatch(a -> unwrapped(a) instanceof SqlExpr.IntLit i && i.value() > 0);
             default -> false;
         };
     }

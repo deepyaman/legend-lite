@@ -24,9 +24,11 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * before any fix; two of its items were already adjudicated
  * pure-faithful and stay pinned in BurnLaneTest).
  *
- * <p>Oracle receipts per pin: a divide by zero RAISES, integer/integer
- * through pure's BigDecimal accumulator lane, a Float's through the
- * Pure Float made of the double lane's Infinity (register: zero-divisor-and-log-domain);
+ * <p>Oracle receipts per pin: a divide by zero RAISES in legend-pure's
+ * interpreter, a Float's in its BigDecimal lane (BigDecimalWrapper.divide),
+ * an integer/integer's through the double lane's Infinity, which no Pure
+ * Float holds (new BigDecimal("Infinity"), ModelRepository); its compiled
+ * divide raises for both (register: zero-divisor-and-log-domain);
  * times() preserves the Integer kind; []-&gt;map(f) is the empty
  * value (NullLit is its one cell representation); a ^new omitting a
  * required [1] property is a COMPILE error (NewValidator:132).
@@ -44,8 +46,9 @@ class Part1SemanticsTest {
     @Test
     void part1Semantics() throws Exception {
         try (Connection conn = TestBackends.platform().open()) {
-            // integer / integer by zero RAISES (pure's BigDecimal lane): the product's DIVIDE_BY_ZERO, in legend-pure's
-            // words (the one catalog, stage B's BE, 2026-11-21)
+            // integer / integer by zero RAISES (legend-pure's interpreter: the double lane's Infinity, which no Pure
+            // Float holds): the product's DIVIDE_BY_ZERO, in legend-pure's words (the one catalog, stage B's BE,
+            // 2026-11-21)
             Exception dz = assertThrows(Exception.class,
                     () -> scalar("{|1 / 0}", conn));
             assertTrue(String.valueOf(dz.getMessage())
@@ -53,9 +56,8 @@ class Part1SemanticsTest {
                     "integer 1/0 must raise: " + dz.getMessage());
             // a FLOAT by zero RAISES too (register: zero-divisor-and-log-domain, the user's "yes check add",
             // 2026-12-12): legend-pure's compiled divide raises for any zero divisor (CompiledSupport.divide), and its
-            // interpreter's double arm yields Infinity, which it then makes a Pure Float of through new
-            // BigDecimal("Infinity") (ModelRepository.newFloatCoreInstance), and that raises. Until 2026-12-12 this
-            // pinned "Infinity": the double arm alone.
+            // interpreter's Float is a BigDecimal, whose division by zero raises (NumericAccumulator's
+            // BigDecimalWrapper.divide). Until 2026-12-12 this pinned "Infinity", the database's answer.
             Exception fz = assertThrows(Exception.class,
                     () -> scalar("{|1.0 / 0.0}", conn));
             assertTrue(String.valueOf(fz.getMessage()).contains("Division by zero"),

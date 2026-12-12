@@ -10261,17 +10261,24 @@ public final class CypherToPure {
     }
 
     /** Whether an expression is a zero literal ({@code 0}, {@code 0.0}). */
-    /** Neo4j's float {@code x / 0}: Infinity where x is above zero, -Infinity below, NaN of a zero; a dividend that
-     *  is not finite is its own quotient (an infinity or NaN; Java's division, the study's §12.79). Finite is tested
-     *  first ({@code x - x = 0}), since DuckDB and Postgres order NaN above every number (S60). The database's parse
-     *  of the three spellings, as {@link #numberKey}'s. */
-    private static ValueSpecification byZero(ValueSpecification x) {
-        ValueSpecification signed = call("if", call("greaterThan", x, new CFloat(0.0)),
-                thunk(call("parseFloat", new CString("Infinity"))), thunk(call("if", call("lessThan", x,
-                        new CFloat(0.0)), thunk(call("parseFloat", new CString("-Infinity"))),
+    /** Neo4j's float {@code x / 0}: Infinity or -Infinity by the signs of x and of the zero, NaN of a zero; a NaN
+     *  dividend is its own quotient (Java's division, the study's §12.79). The zero's sign is the database's: {@code
+     *  atan2(z, -1)} is -pi for -0.0 and pi for 0.0 ({@code divisor}; null for a zero literal, which is 0.0). NaN is
+     *  told apart first ({@code x - x = 0}, or an infinity), since DuckDB and Postgres order NaN above every number
+     *  (S60). The database's parse of the three spellings, as {@link #numberKey}'s. */
+    private static ValueSpecification byZero(ValueSpecification x, @com.legend.base.Nullable ValueSpecification divisor) {
+        ValueSpecification inf = call("parseFloat", new CString("Infinity"));
+        ValueSpecification negInf = call("parseFloat", new CString("-Infinity"));
+        ValueSpecification flipped = divisor == null ? null
+                : call("lessThan", call("atan2", divisor, new CFloat(-1.0)), new CFloat(0.0));
+        ValueSpecification above = flipped == null ? inf : call("if", flipped, thunk(negInf), thunk(inf));
+        ValueSpecification below = flipped == null ? negInf : call("if", flipped, thunk(inf), thunk(negInf));
+        ValueSpecification signed = call("if", call("greaterThan", x, new CFloat(0.0)), thunk(above),
+                thunk(call("if", call("lessThan", x, new CFloat(0.0)), thunk(below),
                         thunk(call("parseFloat", new CString("NaN"))))));
-        return call("if", call("equal", AppliedFunction.infixRun("minus", List.of(x, x)), new CFloat(0.0)),
-                thunk(signed), thunk(x));
+        ValueSpecification notNaN = call("or", call("equal", AppliedFunction.infixRun("minus", List.of(x, x)),
+                new CFloat(0.0)), call("or", call("equal", x, inf), call("equal", x, negInf)));
+        return call("if", notNaN, thunk(signed), thunk(x));
     }
 
     /** {@code v} as a Float: itself where it is one already. */
@@ -10279,6 +10286,7 @@ public final class CypherToPure {
         return kind == Kind.FLOAT ? v : call("toFloat", v);
     }
 
+    /** Whether {@code e} is a zero literal, an Integer or a Float. */
     private static boolean zeroLiteral(Expr e) {
         return e instanceof CypherAst.IntLit i && i.value() == 0 || e instanceof CypherAst.FloatLit f && f.value() == 0.0;
     }
@@ -10713,7 +10721,8 @@ public final class CypherToPure {
                     if (byLiteralNonZero) {
                         return call("divide", v.get(0), v.get(1));
                     }
-                    ValueSpecification byZero = byZero(asFloat(v.get(0), l.kind()));
+                    ValueSpecification byZero = byZero(asFloat(v.get(0), l.kind()),
+                            byLiteralZero ? null : asFloat(v.get(1), r.kind()));
                     return byLiteralZero ? byZero : call("if", call("equal", asFloat(v.get(1), r.kind()),
                             new CFloat(0.0)), thunk(byZero), thunk(call("divide", v.get(0), v.get(1))));
                 });

@@ -491,6 +491,8 @@ class CypherToPureTest {
         // answer there, and Pure's own call only where it is defined: a divisor tested against 0 unless it is a zero
         // literal, a log taken only above 0
         String byRow = pure("MATCH (p:Person) RETURN 1.5 / p.age AS q");
+        // the zero's sign is the database's: atan2(z, -1) is -pi for -0.0, where Neo4j's 1.0 / -0.0 is -Infinity
+        assertTrue(byRow.contains("atan2("), byRow);
         assertTrue(byRow.contains("== 0.0, |if(") && byRow.contains("parseFloat('Infinity')")
                 && byRow.contains("parseFloat('-Infinity')") && byRow.contains("parseFloat('NaN')")
                 && byRow.contains("/ $p.age->toOne()"), byRow);

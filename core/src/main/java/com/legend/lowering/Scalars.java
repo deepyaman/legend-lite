@@ -1726,9 +1726,11 @@ final class Scalars {
             });
         }
         // log of a value at or below 0 RAISES, as legend-pure's interpreter does (Log.java: an infinite or NaN result;
-        // the review of the SQL's guards, 2026-12-12, the user's "yes check add"), where a database answers -inf or NaN
-        // (DuckDB) or refuses in words of its own (H2, Snowflake). A literal above 0 needs no check.
-        for (com.legend.model.FunctionId f : Pure.AT_MATH_LOG) {
+        // the review of the SQL's guards, 2026-12-12, the user's "yes check add"), where a database refuses in words of
+        // its own (DuckDB 1.5.6, H2, Postgres, Snowflake) or answers NULL (SQLite). A literal above 0 needs no check.
+        // legend-engine's log inside a store query writes none: the database's own answer (census class A, as sqrt's)
+        for (com.legend.model.FunctionId f : com.legend.model.FunctionId.all(Pure.AT_MATH_LOG,
+                Pure.AT_LEGEND_LITE_LOG_AS_THE_DATABASE)) {
             RULES.put(f, (n, args) -> NullGuards.positive(args.get(0)) ? SqlExpr.Call.of(SqlFn.LN, args.get(0))
                     : guarded(n,
                             SqlExpr.Call.of(SqlFn.LESS_EQUAL,
@@ -2831,6 +2833,7 @@ final class Scalars {
             java.util.Collections.unmodifiableSet(new java.util.LinkedHashSet<>(com.legend.model.FunctionId.all(
                     Pure.AT_LEGEND_LITE_DIVIDE_AS_THE_DATABASE, Pure.AT_LEGEND_LITE_REM_AS_THE_DATABASE,
                     Pure.AT_LEGEND_LITE_QUOTIENT_AS_THE_DATABASE, Pure.AT_LEGEND_LITE_SQRT_AS_THE_DATABASE,
+                    Pure.AT_LEGEND_LITE_LOG_AS_THE_DATABASE,
                     Pure.AT_LEGEND_LITE_ASIN_AS_THE_DATABASE, Pure.AT_LEGEND_LITE_ACOS_AS_THE_DATABASE,
                     Pure.AT_LEGEND_LITE_BIT_SHIFT_LEFT_AS_THE_DATABASE, Pure.AT_LEGEND_LITE_BIT_SHIFT_RIGHT_AS_THE_DATABASE,
                     Pure.AT_LEGEND_LITE_RANGE_AS_THE_DATABASE, Pure.AT_LEGEND_LITE_TO_ONE_AS_THE_DATABASE)));
