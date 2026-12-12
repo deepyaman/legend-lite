@@ -1,8 +1,10 @@
 # The #TS library's checks of a line's rows, written once and checked once a statement (2026-12-12)
 
-**Signed off:** the user, 2026-12-12: "Yes audit, yes design, yes check add" (the first draft). Revised after its audit
-the same day -- A2's check placed before FILTER, and the checked line chosen by Pure's types, not by the translator --
-and that revision awaits the user's word.
+**Signed off:** the user, 2026-12-12: "Yes audit, yes design, yes check add" (the first draft). Revised twice the same
+day: after its audit (the check before FILTER; who decides is not the translator), then, on the user's question
+"Shouldn't this be an optimization pass in the compiler pipeline?", to two lowering passes with no library change,
+measured below. **Parked** (the user, 2026-12-12: "how do we wrap this up for real"): the remaining gain is modest
+after #260 and #264; this revision awaits the user's word before any work.
 
 ## The problem
 
@@ -49,25 +51,37 @@ On Snowflake, which compiles each column written out in full through every level
 
 ## The approach
 
-Two steps, each its own PR, each with every answer and every refusal unchanged.
+Two lowering passes, each its own PR, each with every answer and every refusal unchanged. No library change, no new
+type, nothing in the translator: the checks stay the library's `fail`, and the passes are semantics-preserving
+rewrites of the SQL, as the lowering's other passes are.
 
 **A1. A checked value is written once, then read by name.** The lowering's fold (`Fold`) copies a small column into
 each expression that reads it; a column that holds a raise is copied with its raise. Where a column holds a check, it
 stays at its level and its readers read it by name, as a column a rule copies too often already does
-(`Fold.overCopied`). The check is evaluated on the same rows (the column's), once. Its target: one raise for each
-checked column, measured before and after; two words of one statement that check one line keep a raise each until A2.
+(`Fold.overCopied`). The check is evaluated on the same rows (the column's), once. It is also what makes A2 safe: the
+check that remains must be a value the answer reads, never a side effect an engine may skip (a measured prototype that
+folded later checks to TRUE lost a refusal on DuckDB, which merged two levels and short-circuited the remaining check).
 
-**A2. One check a line a statement, chosen by Pure's types.** A word's check reads the line's own rows, which every
-word of the statement over that line reads alike. So the line's count and its check are computed once, where the
-line's rows are fixed: after the source's WHERE and a subscript's condition (and, under SAMPLE BY, its period), before
-FILTER, which removes rows only after the words are computed (R8). The library gains one function that takes a line
-and returns it checked (it calls `once`, and `single` for a pair), typed so that the words' overloads on a checked
-line write no check of their own; the type-checker picks those overloads, as it picks the broadcast of 2a, and a Pure
-program reaches them only through that function, which checks. The translator always reads a line through it and
-chooses nothing. Where no word of a statement reads that line in order, the check refuses nothing today and need not
-be written: what the function writes for such a line is the type-checker's choice too, never the translator's. The
-exact type (a marker in the line's columns, or a type of its own) is settled in A2's PR, with its auditor. The raise's
-words and position are `once`'s and `single`'s, as today.
+**A2. A passed key check establishes the key.** Once a select evaluates a check `CASE WHEN n > 1 THEN <raise> ELSE TRUE
+END` over `n = COUNT(*) OVER (PARTITION BY k)` on every row, the rows above it are unique on k: the statement raised
+otherwise. `KeyedCounts` already carries a declared key upward (through plain columns, filters, a join on the other
+side's whole key, a GROUP BY, a CTE) and folds a count over a key to 1; A2 lets a passed check be such a key, so a
+later word's count of the same line folds to 1, and its check reads the first check's value by name (A1) instead of
+counting again. Placement is unchanged: each check is where its word puts it (after the source's WHERE, before FILTER,
+R8); only a later copy over the same rows reuses the first.
+
+**Measured (2026-12-12, main 98570429ad, Snowflake SQL; a prototype, never committed):**
+
+| | gallery raises (215) | documents raises (29) | documents compile (EXPLAIN, best of 2) |
+|---|---|---|---|
+| today | 483 | 246 | 32.5 s |
+| checks of a count a key made 1 decided (a separate PR, no design: its check can never raise) | 482 | 97 | 31.2 s |
+| A2 | 376 | 81 | 29.6 s |
+| one check per line per statement (the stamp's target) | 249 | 62 | 28.1 s |
+
+Of the gallery's checks A2 leaves, 124 are copies of one check inside one select (a value's check repeated in its
+WHERE, or in each window reading it): A1's target, which brings A2 to about the stamp's 249. What neither reaches: two
+UNION ALL branches over one shared line (10 in all) and a chain of meetings (one).
 
 Why not a check statement of its own in the plan, ahead of the answer: a second statement is a second round trip and a
 second scan on every database, and its verdict would reach Java to raise, which the execution tenet keeps in the
@@ -77,8 +91,7 @@ database. The check inside the statement is the database's, as today.
 
 - Change which data is refused, or the refusal's words.
 - Touch the product's own guards (division, root, date range: the review's items B to E, separate PRs).
-- Let a Pure program reach a word's unchecked form without the check.
-- Let the translator choose between a checked and an unchecked word.
+- Change the library or the translator.
 
 ## The proof
 
@@ -92,5 +105,5 @@ database. The check inside the statement is the database's, as today.
 
 ## Tier and landing
 
-Tier 2 (`core/`, the library). Two PRs, A1 then A2, each audited at an effort proportional to it, with `run-cloud` on
+Tier 2 (`core/`). Two PRs, A1 then A2, each audited at an effort proportional to it, with `run-cloud` on
 its final commit.
