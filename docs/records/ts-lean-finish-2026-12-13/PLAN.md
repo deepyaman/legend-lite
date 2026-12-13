@@ -1,0 +1,59 @@
+# Finishing the #TS lean SQL: the fixed list, measured (2026-12-13)
+
+The user, 2026-12-12: "Do the rest of the work measured so we don't go off script". This page is the script: one
+baseline, a fixed list of steps, each one PR measured against the baseline before and after, nothing added to the list
+but by the user's word. The rulings it works under are the lean SQL design
+(`docs/designs/2026-12-12-ts-lean-sql.md`, signed off) and design A (`docs/designs/2026-12-12-ts-checks-once.md`,
+signed off); no step needs another.
+
+## The baseline (main at 0594371385, after #268)
+
+Snowflake's compile of every #TS statement the replay and the documents hold, by `EXPLAIN` (it compiles and runs
+nothing), best of 2 (the island's Sharpe best of 3), on the account, each statement in its own fresh schema of the
+replay's sample tables. Per statement: `baseline-main-0594371385.tsv`.
+
+| set | statements | compile, in all | the slowest |
+|---|---|---|---|
+| gallery (the replay) | 215 | 79.3 s | reversion B 5.0 s, lead_lag B 3.8, regression B 3.6, lead_lag A 3.6, ramp C 2.7 |
+| documents | 29 | 33.1 s | spec-13 11.0 s, guide-13 5.5, spec-15 4.1, spec-16 3.0 |
+| the island's Sharpe (seven words, one line) | 1 | 7.7 s | by hand 0.6 s (`../ts-snowflake-lean-sql-2026-12-11/`) |
+
+CI on #268's last commit: the island's job 3.1 minutes (its test 134 s), the replay's 4.3 minutes (the documents 201
+s); the lean design's target was 8.
+
+## What is left, and where it comes from
+
+- **Several words over one line write a pipeline and a join each.** The translator writes a word as a column of its
+  line's own table where the library has the word's rows form (`timeseries::rows::`, `TsWords.rowsForm`); 30 words have
+  one. `volatility` and `sharpe_ratio` have none, so the island's Sharpe is seven pipelines joined on the date: 51 KB
+  against 2.5 KB by hand. Design A's prototype leaves its compile where it is (8.0 s): it is not the checks.
+- **A single word writes more than it needs.** The gallery's slowest statements are each one word (`dickey_fuller`,
+  `r_squared`, `sharpe_ratio` with a ramp, `basket`, `correlation` over two lines, `lead_lag`).
+- **The library's checks** are written in each word that reads the line (design A): the documents' prototype, 32.5 s to
+  28.1 s.
+
+## The steps, in order
+
+Each is one PR, its answers unchanged (the gallery's 215 statements compared row by row on DuckDB; the #TS suites;
+`run-cloud` on its final commit), its SQL pins only down, and its row below filled from a fresh run of the same
+measurement on its final commit.
+
+| # | step | what it changes | its target | PR | measured after |
+|---|---|---|---|---|---|
+| 1 | rows forms for `volatility` and `sharpe_ratio` | the library (each word's rows form, as its line form answers) | the island's Sharpe 7.7 s toward 1 s; spec-15, spec-16 down | | |
+| 2 | the pairs trade | the words spec-13 and guide-13 read without a rows form, or that recompute one regression | spec-13 11.0 s and guide-13 5.5 s toward 2 s | | |
+| 3 | design A, A1 | the lowering: a checked value written once, read by name | the documents down; the gallery's raises down | | |
+| 4 | design A, A2 | the lowering: a passed key check establishes the key | the documents toward 28 s from today's 33 | | |
+| 5 | the gallery's tail | each statement over 1 s (22, 48 s in all), word by word, against a hand-written version where one exists (ramp C: 0.4 s) | each within 3 times its hand version, or the reason written here | | |
+| 6 | the written-out-size guard | `//core:lean_sql_baseline_test` measures the #TS statements' MIR, shrink-only | holds every step above | | |
+
+A step that measures no better than the noise (about 10% on one statement) is not merged; its finding is written
+here instead.
+
+## Method
+
+- `probe-build.diff`, `TsSqlProbeTest.java.txt`, `TsSqlProbe2Test.java.txt`: a temporary probe (never committed) that
+  writes each statement's SQL for Snowflake and DuckDB.
+- `sf_bench.py`: the compile timing, by `EXPLAIN` and `QUERY_HISTORY_BY_SESSION`'s `COMPILATION_TIME`; it reads the
+  account from `~/.legendlite/cloud-pct.properties` and prints no secret.
+- The raises: `../ts-guards-review-2026-12-12/` (this branch).

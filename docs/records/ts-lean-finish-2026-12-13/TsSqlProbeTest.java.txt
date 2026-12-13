@@ -1,0 +1,129 @@
+package com.legend.integration;
+
+import com.legend.Compiler;
+import com.legend.compiler.element.ModelContext;
+import com.legend.executionplan.ExecutionPlan;
+import com.legend.sql.dialect.CatalogModel;
+import com.legend.testbackend.TestBackends;
+import com.legend.testing.Runfile;
+import org.junit.jupiter.api.Test;
+
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+/** TEMPORARY PROBE, never committed: each gallery statement's SQL on Snowflake and DuckDB. */
+class TsSqlProbeTest {
+    private static final Map<String, List<CatalogModel.Column>> SAMPLES = new LinkedHashMap<>();
+    static {
+        SAMPLES.put("prices", List.of(c("symbol", "VARCHAR"), c("asset_class", "VARCHAR"), c("date", "DATE"),
+                c("open", "DOUBLE"), c("high", "DOUBLE"), c("low", "DOUBLE"), c("close", "DOUBLE"), c("volume", "BIGINT")));
+        SAMPLES.put("rates", List.of(c("tenor", "VARCHAR"), c("years", "DOUBLE"), c("date", "DATE"), c("yield", "DOUBLE")));
+        SAMPLES.put("macro", List.of(c("series", "VARCHAR"), c("date", "DATE"), c("value", "DOUBLE")));
+        SAMPLES.put("cash", List.of(c("currency", "VARCHAR"), c("date", "DATE"), c("rate", "DOUBLE"), c("index", "DOUBLE")));
+    }
+
+    private static CatalogModel.Column c(String name, String type) {
+        return new CatalogModel.Column(name, type, type, null, null, false);
+    }
+
+    private static String model(String connection) throws Exception {
+        List<CatalogModel.Table> tables = new ArrayList<>();
+        for (String page : List.of("gallery", "markets")) {
+            SAMPLES.forEach((s, cols) -> tables.add(new CatalogModel.Table(null, page + "_" + s, cols, true)));
+        }
+        return CatalogModel.database("local::DB", tables, TestBackends.platform().dialect()).text()
+                + "\n###Connection\nRelationalDatabaseConnection local::Conn\n{\n  store: local::DB;\n  " + connection
+                + "\n}\n###Runtime\nRuntime local::RT { mappings: [ ]; connections: [ local::DB: [ c: local::Conn ] ]; }\n"
+                + Files.readString(Runfile.property("timeseries.library"), StandardCharsets.UTF_8);
+    }
+
+    private static void collect(ExecutionPlan.Node n, List<String> out) {
+        switch (n) {
+            case ExecutionPlan.Sequence s -> s.steps().forEach(x -> collect(x, out));
+            case ExecutionPlan.TdsResult t -> out.add(t.sql().statement());
+            case ExecutionPlan.Effect e -> out.add(e.sql().statement());
+            case ExecutionPlan.Update u -> out.add(u.sql().statement());
+            case ExecutionPlan.Check k -> out.add(k.sql().statement());
+            default -> out.add("-- node " + n.getClass().getSimpleName());
+        }
+    }
+
+    @Test
+    void print() throws Exception {
+        Path dir = Path.of(System.getProperty("probe.out"));
+        Files.createDirectories(dir);
+        Map<String, String> conns = Map.of(
+                "snowflake", "type: Snowflake;\n  specification: Snowflake { name: 'D'; account: 'a'; warehouse: 'w'; region: 'r'; };\n  auth: SnowflakePublic { publicUserName: 'u'; privateKeyVaultReference: 'k'; passPhraseVaultReference: 'p'; };",
+                "duckdb", TestBackends.platform().connectionBody());
+        List<String[]> stmts = new ArrayList<>();
+        for (String line : Files.readAllLines(Runfile.property("ts.replay.statements"), StandardCharsets.UTF_8)) {
+            if (line.isBlank()) continue;
+            int at = line.indexOf(": ");
+            if (System.getenv("PROBE_ONLY") == null || line.substring(0, at).equals(System.getenv("PROBE_ONLY")))
+            stmts.add(new String[] {line.substring(0, at), line.substring(at + 2)});
+        }
+        for (var e : conns.entrySet()) {
+            ModelContext model;
+            try {
+                model = Compiler.compileModel(model(e.getValue()));
+            } catch (Exception x) {
+                System.err.println(e.getKey() + " model: " + x.getMessage());
+                continue;
+            }
+            StringBuilder index = new StringBuilder();
+            for (String[] s : stmts) {
+                try {
+                    ExecutionPlan plan = Compiler.query(model, "|#TS{" + s[1] + "}#").executionPlan("local::RT");
+                    List<String> out = new ArrayList<>();
+                    collect(plan.root(), out);
+                    String text = String.join(";\n\n", out);
+                    Files.writeString(dir.resolve(e.getKey() + "__" + s[0].replaceAll("[^A-Za-z0-9]+", "_") + ".sql"), text);
+                    index.append(s[0]).append('\t').append(text.length()).append('\n');
+                } catch (Exception x) {
+                    index.append(s[0]).append("\tERR ").append(String.valueOf(x.getMessage()).split("\n")[0]).append('\n');
+                }
+            }
+            Files.writeString(dir.resolve(e.getKey() + "__index.tsv"), index.toString());
+        }
+    }
+
+    /** The island's Sharpe query (TsIslandTest.theSharpeRatioIsGsQuants'), planned for Snowflake. */
+    @Test
+    void island() throws Exception {
+        Path dir = Path.of(System.getProperty("probe.out"));
+        Files.createDirectories(dir);
+        Class<?> k;
+        try {
+            k = Class.forName("com.legend.integration.TsIslandTest");
+        } catch (ClassNotFoundException absent) {
+            return;
+        }
+        java.lang.reflect.Field st = k.getDeclaredField("STORE"); st.setAccessible(true);
+        java.lang.reflect.Field cl = k.getDeclaredField("CLASSES"); cl.setAccessible(true);
+        java.lang.reflect.Method lib = k.getDeclaredMethod("library"); lib.setAccessible(true);
+        String conn = "type: Snowflake;\n  specification: Snowflake { name: 'D'; account: 'a'; warehouse: 'w'; region: 'r'; };\n  auth: SnowflakePublic { publicUserName: 'u'; privateKeyVaultReference: 'k'; passPhraseVaultReference: 'p'; };";
+        String model = st.get(null) + (String) cl.get(null) + """
+                ###Connection
+                RelationalDatabaseConnection ts::Conn
+                {
+                  store: ts::DB;
+                  %s
+                }
+                ###Runtime
+                Runtime ts::RT { mappings: [ ts::M ]; connections: [ ts::DB: [ c: ts::Conn ] ]; }
+                """.formatted(conn) + lib.invoke(null);
+        String q = "|#TS{SELECT CLOSE AS c, sharpe_ratio(CLOSE, 3) AS s,"
+                + " volatility(CLOSE, w => 3, type => 'simple') AS v, sharpe_ratio(CLOSE, all) AS sa,"
+                + " volatility(CLOSE, w => all, type => 'simple') AS va, sharpe_ratio(CLOSE, w => 4, r => 1) AS sr,"
+                + " volatility(CLOSE, w => 4, type => 'simple', r => 0) AS vr FROM PRICES ON DAY BY SYMBOL}#";
+        ExecutionPlan plan = Compiler.query(Compiler.compileModel(model), q).executionPlan("ts::RT");
+        List<String> out = new ArrayList<>();
+        collect(plan.root(), out);
+        Files.writeString(dir.resolve("island__sharpe.sql"), String.join(";\n\n", out));
+    }
+}

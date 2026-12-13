@@ -1,0 +1,43 @@
+diff --git a/core/BUILD.bazel b/core/BUILD.bazel
+index 239c790406..72a53615d3 100644
+--- a/core/BUILD.bazel
++++ b/core/BUILD.bazel
+@@ -3975,3 +3975,38 @@ legend_java_binary(
+         "//json",
+     ],
+ )
++
++# TEMPORARY PROBE (never committed): prints the #TS statements' SQL per dialect
++junit_test(
++    name = "ts_sql_probe",
++    memory_mb = 2048,
++    size = "large",
++    env_inherit = ["LEGENDLITE_PCT_CLOUD_PROPERTIES", "PROBE_EXPLAIN"],
++    runtime_deps = [":drivers", "@snowflake_jdbc//jar"],
++    srcs = ["src/test/java/com/legend/integration/TsSqlProbeTest.java"],
++    data = _TS_REPLAY_DATA,
++    jvm_flags = _TS_REPLAY_FLAGS + ["-Dprobe.out=<scratch>/sqlrun", "--add-opens=java.base/java.nio=ALL-UNNAMED"],
++    select = ["--select-class=com.legend.integration.TsSqlProbeTest"],
++    tags = ["manual", "no-sandbox", "external"],
++    deps = _TS_REPLAY_DEPS,
++)
++
++# TEMPORARY PROBE (never committed)
++junit_test(
++    name = "ts_sql_probe2",
++    memory_mb = 2048,
++    size = "large",
++    srcs = [
++        "src/test/java/com/legend/integration/TsAnswers.java",
++        "src/test/java/com/legend/integration/TsDocumentsTest.java",
++        "src/test/java/com/legend/integration/TsIslandTest.java",
++        "src/test/java/com/legend/integration/TsSqlProbe2Test.java",
++    ],
++    data = _TS_DOCUMENTS_DATA,
++    env_inherit = ["LEGENDLITE_PCT_CLOUD_PROPERTIES"],
++    jvm_flags = _TS_DOCUMENTS_FLAGS + ["-Dprobe.out=<scratch>/sql2"],
++    select = ["--select-class=com.legend.integration.TsSqlProbe2Test"],
++    runtime_deps = [":drivers"],
++    tags = ["manual", "no-sandbox", "external"],
++    deps = _TS_DOCUMENTS_DEPS,
++)
