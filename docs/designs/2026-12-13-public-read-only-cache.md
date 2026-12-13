@@ -1,13 +1,14 @@
 # The build cache, readable by everyone, written only by our CI: a public read-only key (2026-12-13)
 
-**Signed off:** the user, 2026-12-13: "Okay let's do it"
+**Signed off:** the user, 2026-12-13: "Okay let's do it"; and on keeping the cloud tests' results cached, given the
+evidence in The proof, step 2: "Yes"
 
 ## The problem
 - **Fork PRs build with no cache.** GitHub: "With the exception of GITHUB_TOKEN, secrets are not passed to the runner
   when a workflow is triggered from a forked repository." So a fork PR's jobs get no `BUILDBUDDY_API_KEY`, and their
   logs say "no BUILDBUDDY_API_KEY secret: building without the remote cache". Measured over Dec 11 to 13:
   - The ten unlabelled fork runs (all from rafaelbey/legend-lite) took 24.6 minutes at the median (p90 29.7, max 36.5).
-    Same-repo PRs that change core took 9.0 (p90 11.2).
+    Same-repo PRs that change core took 9.0 (p90 11.2). dunstanm/legend-lite opened fork PRs on Dec 13 too.
   - In one fork run, shard-32's `bazel test` took 804.6 s with 822 actions built in the local sandbox. In a same-repo
     run it took 48.9 s with 919 remote cache hits. Its slowest test took 39.6 s; the time went on building what the
     build stage had already built.
@@ -22,8 +23,14 @@
 - The merge flow (`docs/decisions/merge-flow-2026-12-10.md`, section 1): CI policy starts from a signed-off design.
 - `.bazelrc`'s rule for the `remote` config: "Only CI writes to the cache". This design keeps it. The new key can
   only read.
-- `AGENTS.md`'s traps: "nobody pastes a key anywhere". That rule is about credentials that open something. This key
-  is deliberately public, so committing it is the exception this design asks the user to rule on.
+- "Nobody pastes a key anywhere": `AGENTS.md`'s traps and its ruling, `docs/decisions/dev-loop-and-landing-2026-12-09.md`.
+  That rule is about credentials that open something. This key is deliberately public, so committing it is the
+  exception this design rules (both texts are amended to say so: Tier and landing).
+- The simple nightly's security review (`docs/records/ci-clean-sheet-2026-12-07/NIGHTLY-SIMPLE.md`, item 7, 2026-12-09):
+  the cloud lanes' test logs are not uploaded as artifacts, because "a cloud test's log may hold what its credentials
+  let it see". And the user, the same day: "Yes of course we should cache everything on PR", so the cloud tests'
+  results are in the cache. A public read key makes those cached logs readable; The proof, step 2, is the evidence
+  on which the user kept them cached.
 
 ## The approach
 **Why it is safe.** A cache is two stores. The file store keeps each file under its own hash, and Bazel checks every
@@ -37,7 +44,8 @@ decides who writes the action cache, never who reads. Only our CI writes, as tod
 2. **One opt-in config in `.bazelrc`:**
    `common:cache_read --config=remote --remote_header=x-buildbuddy-api-key=<key> --bes_backend=`.
    - The `remote` config already uploads nothing (`--noremote_upload_local_results`), and the empty `--bes_backend`
-     sends no build events.
+     sends no build events (the `remote` config's `--bes_results_url` and `--bes_upload_mode` stay, deliberately:
+     without a backend they do nothing).
    - It is opt-in rather than on by default. On by default, every Bazel command anywhere would wait on the network,
      and CI's write path would carry two key headers.
 3. **CI, without the write key, reads.** In `gates-run.yml`, the step "the remote cache (BuildBuddy)" keeps its write
@@ -49,7 +57,8 @@ decides who writes the action cache, never who reads. Only our CI writes, as tod
 
 ## The downsides, and what answers each
 - **Anyone can read the cache and spend our BuildBuddy quota.** The cache holds a public repository's build outputs,
-  test logs and public downloads. Before the key is committed, two things must be clean (The proof, steps 1 and 2).
+  test logs and public downloads; the cloud tests' logs among them hold no secret (The proof, step 2). Before the key
+  is committed, read-only must be shown enforced (The proof, step 1).
   If the key is abused, deleting it in BuildBuddy and committing a new one is a one-line change.
 - **Desks depend on the network.** `--remote_local_fallback` (already in the `remote` config) builds locally when
   the cache fails. The `remote` config's `--remote_timeout=600` suits CI, but a desk on a bad connection could wait on
@@ -72,18 +81,39 @@ decides who writes the action cache, never who reads. Only our CI writes, as tod
 
 ## The proof
 1. **Read-only is enforced.** The user adds the new key as a temporary repository secret. A throwaway workflow on a
-   session branch (never merged, as the capacity probe was) builds with the key and `--remote_upload_local_results`
+   session branch (never merged, as the capacity probe of `NIGHTLY-DESIGN.md` 9.6 was) builds with the key and `--remote_upload_local_results`
    forced on, and the upload must be refused. It builds a target CI has built, which must hit the cache, and it tries
    the remote downloader. The temporary secret is deleted afterwards.
-2. **No secret is in the cache.** The cloud tests get their credentials as a file path (`env_inherit` of
-   `LEGENDLITE_PCT_CLOUD_PROPERTIES`, `pct/BUILD.bazel`), so no value is in an action's key. But their logs and
-   results have been cached since 2026-12-09. The cloud tests' logs from the last `run-cloud` run and night are
-   checked for credentials. If any could print one, those tests' results stay out of the remote cache.
+2. **No secret is in the cache (done, 2026-12-13).**
+   - **Which tests could hold one.** Only the cloud PCT tests are given a credential, as a file path (`env_inherit` of
+     `LEGENDLITE_PCT_CLOUD_PROPERTIES`, `pct/BUILD.bazel`), so no value is in an action's key. Core's cloud probes
+     (`core/BUILD.bazel`) are `external` and `local`, never cached. No other test inherits a variable or is given a
+     secret by `gates-run.yml`.
+   - **What a cloud test's log holds.** A cloud test flaked on 2026-12-13 (`//pct:pct_bigquery_grammar`, job
+     150937737493), so CI printed its whole 2,920-line log. It holds each Pure expression the suite runs, the PCT
+     suite's own test models, library warnings, and on failure the database's error, here with the BigQuery project's
+     ID. The account coordinates (the Snowflake account, the Databricks host and warehouse, the BigQuery project) are
+     already committed (`tools/cloud-lane-credentials.sh`, `BigQuery.java`).
+   - **No credential is printed.** The credentials reach only the drivers' logins; URLs carry none, and the runtime
+     names them by reference (`'databricks.token'`). `tools/cloud-lane-credentials.sh` masks every secret value in CI,
+     so a printed one would read `***`. In the 45 cloud jobs of the three nights 48939972720, 48989122890 and
+     49068915948, `***` appears only in GitHub's own lines listing a step's secrets, never in Bazel's or a test's
+     output.
+   - **A failure is never cached.** Bazel uploads only passing results, so a login failure, the one place a driver
+     could echo a credential, never reaches the cache.
+   - **Kept cached** (the user, 2026-12-13: "Yes"). What stays unproven is that no third-party driver prints a
+     credential while a test passes.
 3. **The PR's own CI** passes on the same-repo write path.
 4. **A cold build in a cloud session**, with and without `cache_read`: wall time and remote cache hits for the
    focused targets of `AGENTS.md`'s tier 1.
 5. **After merging**, the next fork PR's run is timed against the 24.6-minute median above.
 
 ## Tier and landing
-Tier 2 (`.bazelrc`, `.github/`, `tools/`). One PR after proofs 1 and 2: the key in `.bazelrc`, the CI branch, the
-cloud script and `docs/CLOUD_SESSIONS.md`. Its PR names this design and records proofs 1 to 4.
+Tier 2 (`.bazelrc`, `.github/`, `tools/`, the rules). One PR after proof 1:
+- the `cache_read` config in `.bazelrc`, with its comment on keys (lines 89 to 94: "a desk puts its own key there,
+  never in this file") rewritten to name this public key;
+- the CI branch in `gates-run.yml`, the cloud script and `docs/CLOUD_SESSIONS.md`;
+- a dated "Amended" section in `docs/decisions/dev-loop-and-landing-2026-12-09.md` and the matching words in
+  `AGENTS.md`'s trap: nobody pastes a key, but this read-only key is committed on purpose. This sign-off covers both.
+
+Its PR names this design and records proofs 1, 3 and 4.
