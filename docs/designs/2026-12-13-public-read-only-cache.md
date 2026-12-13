@@ -1,6 +1,6 @@
 # The build cache, readable by everyone, written only by our CI: a public read-only key (2026-12-13)
 
-Not yet signed off.
+**Signed off:** the user, 2026-12-13: "Okay let's do it"
 
 ## The problem
 - **Fork PRs build with no cache.** GitHub: "With the exception of GITHUB_TOKEN, secrets are not passed to the runner
