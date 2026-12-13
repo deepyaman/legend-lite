@@ -300,7 +300,7 @@ jobs:
       # (docs/designs/2026-12-13-fork-run-sharing.md): FORK_CACHE, set below, has each job of the stage upload its disk
       # cache (.bazelrc's --disk_cache) as an artifact of the run, and each late shard download those of the jobs it
       # waits for (the two steps `a fork's run: ...`). A simulated fork's PR that changes core took 8.2 minutes so,
-      # against 25.2 without (runs 49146000522, 49141054037).
+      # against 25.2 without (runs 49147318284, 49141054037).
       - name: the remote cache (BuildBuddy)
         env:
           BUILDBUDDY_API_KEY: ${{ secrets.BUILDBUDDY_API_KEY }}
