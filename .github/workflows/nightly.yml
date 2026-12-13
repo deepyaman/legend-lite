@@ -119,8 +119,9 @@ jobs:
       # Actions > Variables; 150 when unset: the user, 2026-12-08, "Yeah let's make it 150"), split over the night's callers in proportion to the jobs each holds, read
       # from the maps (each platform's stage, tools/ci/builds.json and the product; its early and late shards,
       # tools/ci/shards-<platform>.json; Linux x86's extra lanes, tools/ci/shards-linux-nightly.json; the cloud has a cap of
-      # its own). Measured 2026-12-08: the account ran 87 jobs at
-      # once (a 200-job probe, run 48169512281); at NIGHT_SLOTS >= the night's jobs (about 150) nothing queues.
+      # its own). The account's limit, measured: 87 jobs at once on 2026-12-08 (a 200-job probe, run 48169512281), 180
+      # on 2026-12-13 (a 400-job probe, runs 49117273027 and 49117273031; NIGHTLY-DESIGN.md 9.6); at NIGHT_SLOTS >= the
+      # night's jobs (about 150) the caps hold nothing back, and the account's limit does any queuing.
       - id: caps
         env:
           SLOTS: ${{ vars.NIGHT_SLOTS || '150' }}

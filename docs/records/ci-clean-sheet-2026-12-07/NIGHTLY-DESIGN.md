@@ -493,7 +493,7 @@ The user ruled: "design it for 150 and then we scale it down to 75 for now until
 
 **The night's size.**
 - A 200-job probe measured how many jobs the account runs at once: 87, flat (run 48169512281, cancelled after four
-  minutes).
+  minutes). 180 since (re-measured 2026-12-13: §9.6).
 - The night is about 141 jobs. Its share of the runners is one repository variable, `NIGHT_SLOTS` (75 when unset), split
   over the callers by `tools/ci/night_caps.py`.
 
@@ -580,7 +580,7 @@ The heavy family is gone. What replaced it:
 - **Guards.** `shards_test` holds the extra map to every rule the PR map is held to, against its own lanes
   (`NightlyMap`). `heavy_groups_test` holds the new suites to exactly `//gates:heavy`.
 
-### 9.6 The cap raised to 150 (2026-12-09; the user: "Yeah let's make it 150")
+### 9.6 The cap raised to 150 (2026-12-09; the user: "Yeah let's make it 150"); the account's limit re-measured (2026-12-13)
 
 The confirming nights showed that the caps, not the account's limit, made the night wait:
 
@@ -595,6 +595,15 @@ A cap protects nothing at night: a late shard waits with `needs` and holds no ru
 06:41. So `NIGHT_SLOTS` now defaults to 150, every caller runs all its jobs, and the account's limit does the queuing.
 The night opens with about 85 jobs (the build stages and the early shards), just under 87. Expected: about 22-25
 minutes.
+
+**Re-measured 2026-12-13: the account's limit is 180** (the user, 2026-12-13: "run a bigger probe like 400 to see where
+we cap out bc eventually we are supposed to get to 500 concurrent"). A 400-job probe (two workflows of 200 jobs that
+each sleep 420 s, runs 49117273027 and 49117273031, with nothing else running) started 180 jobs within 2 s; the other
+220 stayed queued, the count flat at 180 running and 220 queued, until the probe was cancelled two minutes in. The
+busiest moments of 2026-12-12 agree: 180 at once at about 12:00 and 14:29 UTC, PR runs overlapping, with 4 to 13 jobs
+waiting up to 23 s. macOS is at least 24 (that morning's night ran 24 at once without waiting). The last three
+nights (48939972720, 48989122890, 49068915948) peaked at 112 to 114 jobs of their own at once, so a night and one
+PR run (47 to 48 jobs at its peak) fit under 180 together.
 
 ### 9.7 The cloud on the new grouping (run 48187298691, 2026-12-09)
 
