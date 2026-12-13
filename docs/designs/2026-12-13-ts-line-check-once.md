@@ -1,10 +1,11 @@
 # The #TS order check, once a line in the line's own filter; the correlation family's pairs read once (2026-12-13)
 
-Not yet signed off.
+Not yet signed off. Revised 2026-12-13: the refusal's engine-independence is withdrawn (below, "Where it refuses").
 
 ## The problem
 
-The lean SQL's finishing plan (`docs/records/ts-lean-finish-2026-12-13/PLAN.md`), step 5: the gallery's statements over
+The lean SQL's closing plan (`docs/records/ts-lean-finish-2026-12-13/BURNDOWN.md`), step C2 (it was the finishing
+plan's step 5): the gallery's statements over
 1 s, each against a hand-written version. Six of them are one word: correlation_A and _B, vol_corr_C and _D, two_grids_C
 and bonds_C (the rolling correlation of two lines' returns, 63 rows; about 2 s each). Their Snowflake compile, taken
 apart by hand on main 61831be880 (`EXPLAIN`, best of 5). The later rows drop pieces, so they answer differently: they
@@ -54,17 +55,21 @@ Two library changes in `projects/timeseries/model.pure`, one PR each, each measu
      `filter(r | lines::once($r.n))`, on the line's own rows, after n is counted. Today it wraps each value instead.
    - A filter that holds the check never drops a row: it is TRUE or it raises. So every answer is the same, and the
      refusal keeps its words.
-   - **Where it refuses: the same inputs, no longer left to the engine.** In SQL's own terms every row of a derived
-     table is computed, so today's check, in each value of the line's select, raises on exactly the inputs a check
-     in the line's filter raises on: a line with several rows on one date. That is S149's wording ("over a line with
-     several rows on one date ... is refused").
-     - What differs is the engines. They skip work no reader needs, and a check inside a value goes with it.
-     - Found by the hand-written targets (2026-12-13): with one line empty and the other holding a duplicate date,
-       DuckDB answers lite's correlation_A, regression_A and regression_B with no rows instead of refusing. It skips
-       the duplicated line's side of a join whose other side is empty, and the checks inside its values with it.
-       lite's lead_lag statements, and all five hand versions, refuse.
-     - A check in the line's own filter is part of what decides the line's rows, so no engine skips it while it
-       reads the line. The refusal is the same on every database, and S149's row says so.
+   - **Where it refuses: the same inputs as today, in SQL's terms and in the engines'.** In SQL's own terms every row
+     of a derived table is computed, so today's check, in each value of the line's select, raises on exactly the
+     inputs a check in the line's filter raises on: a line with several rows on one date (S149's wording).
+     - Engines skip work no reader needs, and a check goes with it, wherever it is. Today's checks inside the values:
+       with one line empty and the other holding a duplicate date, DuckDB answers lite's correlation_A, regression_A
+       and regression_B with no rows instead of refusing; it skips the duplicated line's side of a join whose other
+       side is empty (the hand-written targets, 2026-12-13).
+     - A check in the line's own filter is no different: DuckDB moved such a check, a QUALIFY under a join, above
+       the join and skipped it the same way (the reverse ablation, 2026-12-13). An earlier draft of this design said
+       the filter's placement would make the refusal engine-independent; that was wrong, and is withdrawn.
+     - So the refusal is where it is today: on every database wherever a row of the line reaches the answer; in the
+       one corner where no row can (another line it meets is empty, so the answer is empty) an engine may answer
+       the empty answer instead, today and after. That corner is recorded in the plan as a finding. Making it the
+       same on every database needs the check outside the statement (a check statement of its own in the plan), a
+       new mechanism and its own design, not this one.
    - The calendar windows, the whole-line figures and the per-point ones are not checked, as today.
 2. **The correlation family's pairs read once.**
    - `correlation` (with `rSquared`, `leadLag` and the rest of the family over `pairs`) takes `corr` over its masked pairs
@@ -78,9 +83,9 @@ No new mechanism, no lowering pass, no change to the meeting check (D1, 0.02 s).
 ## What it will not do
 
 - Change a refusal's words, or which words are checked.
-- Change any answer, or what SQL's own terms refuse. The behaviour that can move is an engine's: where an engine
-  skips today's check with the value it was inside (DuckDB, one line empty and the other duplicated), the statement
-  refuses after. The tests that move, if any, are listed for the user before the PR lands.
+- Change any answer, or any refusal: what SQL's own terms refuse is the same, and so is the engines' corner above
+  (an empty answer where another line is empty). If any test's answer moves, it is listed for the user before the
+  PR lands.
 - Take the variance from the five sums instead of its own windows. It would round otherwise in the last digit, a moved
   answer, so it is left out.
 - Touch the product's own guards (division, root, date range).
@@ -90,11 +95,13 @@ No new mechanism, no lowering pass, no change to the meeting check (D1, 0.02 s).
 - **Answers and refusals:** the #TS suites (`ts_documents_test`, `ts_island_test`, `ts_adversarial_test`,
   `ts_gsquant_parity_test`, `timeseries_library_test`), the replay's targets, the corpus, and the gallery's 216 statements
   compared row by row on DuckDB.
-- **The refusal made engine-independent:** a new test, one line empty and the other with a duplicate date. On DuckDB
-  it answers today (no rows) and is refused after, with S149's words; every database refuses it after.
+- **The refusal where it stands:** a test of each checked word over a line with a duplicate date that reaches the
+  answer, refused with S149's words on every in-process database, before and after.
 - **The target:** Snowflake's compile of every statement whose SQL changes, side by side against main, best of 5, with
-  nothing slower. The correlation family is to come within 3 times its hand version, or the reason is written in the
-  plan.
+  nothing slower beyond the noise. The burndown's targets (`docs/records/ts-lean-finish-2026-12-13/BURNDOWN.md`):
+  lead_lag A and B within 2 times their hand versions (0.86 s, 0.74 s); the correlation family down by most of
+  each statement's order-check ablation (removing the check entirely would save 20.1 s across the burndown's
+  statements; the hand versions make the same checks at the line's level for 0.04 to 0.21 s each).
 - **The tile:** `//datacube:bundle_budget_test` (the library's text is in the tile).
 
 ## Tier and landing
