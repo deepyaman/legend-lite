@@ -114,7 +114,10 @@ final class KeyedCounts {
                 boolean decided = false;
                 for (SqlExpr.Case.When w : c.whens()) {
                     SqlExpr.BoolLit value = decided(w.condition(), defs);
-                    decided |= value != null;
+                    // a WHEN a check below made a literal, decided before this CASE was read (bottom up): the check
+                    // made TRUE by its count of 1 leaves CASE WHEN TRUE THEN v END, which is v (the plan's C3: keyed,
+                    // interpolate A's statement kept it, 2026-12-13)
+                    decided |= value != null || ungrouped(w.condition()) instanceof SqlExpr.BoolLit;
                     whens.add(value == null ? w : new SqlExpr.Case.When(value, w.then()));
                 }
                 return decided ? ConstantArms.fold(new SqlExpr.Case(whens, c.otherwise(), c.reason())) : e;

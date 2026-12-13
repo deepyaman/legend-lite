@@ -56,6 +56,12 @@ final class ConstantArms {
         } else {
             return e;
         }
+        // every other arm NULL: the CASE's type is its one valued arm's own on every database (a NULL widens nothing),
+        // so it is that arm, whatever its type (the plan's C3, 2026-12-13: CASE WHEN TRUE THEN v END, a check a key
+        // decided, kept a level of interpolate A's statement)
+        if (kept.isEmpty() && othersNull(c, left)) {
+            return left;
+        }
         com.legend.sql.SqlType was = sqlType(c.type());
         if (was == null || !was.equals(sqlType(left.type())) || !foldable(was, left)) {
             return e;
@@ -85,6 +91,24 @@ final class ConstantArms {
                 || t == com.legend.sql.SqlType.Scalar.DOUBLE;
         return number && (left instanceof SqlExpr.IntLit || left instanceof SqlExpr.FloatLit
                 || left instanceof SqlExpr.DecimalLit);
+    }
+
+    /** Whether every arm of {@code c} but the one {@code left} is (by identity) is a NULL literal or absent. */
+    private static boolean othersNull(SqlExpr.Case c, SqlExpr left) {
+        boolean seen = false;
+        List<SqlExpr> arms = new ArrayList<>();
+        c.whens().forEach(w -> arms.add(w.then()));
+        if (c.otherwise() != null) {
+            arms.add(c.otherwise());
+        }
+        for (SqlExpr arm : arms) {
+            if (arm == left && !seen) {
+                seen = true;
+            } else if (!(constant(arm) instanceof SqlExpr.NullLit)) {
+                return false;
+            }
+        }
+        return seen;
     }
 
     /** {@code e} under its parentheses. */
