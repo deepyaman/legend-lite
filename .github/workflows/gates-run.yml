@@ -296,6 +296,11 @@ jobs:
       # 2026-12-11 to 13, against 9.0 for a same-repo PR that changes core). With the cache, a fork's test job can end
       # on a cache failure (exit 39, .bazelrc's `test:remote`), and auto-rerun.yml never reruns a fork's run
       # (tools/ci/rerun.py's owned()): a maintainer reruns that job by hand.
+      # What the fork's own change rebuilds, its build stage cannot upload, so the run shares it itself
+      # (docs/designs/2026-12-13-fork-run-sharing.md): FORK_CACHE, set below, has each job of the stage upload its disk
+      # cache (.bazelrc's --disk_cache) as an artifact of the run, and each late shard download those of the jobs it
+      # waits for (the two steps `a fork's run: ...`). A simulated fork's PR that changes core took 8.2 minutes so,
+      # against 25.2 without (runs 49147318284, 49141054037).
       - name: the remote cache (BuildBuddy)
         env:
           BUILDBUDDY_API_KEY: ${{ secrets.BUILDBUDDY_API_KEY }}
@@ -315,6 +320,8 @@ jobs:
           else
             echo 'common --config=cache_read' >> "$HOME/.bazelrc"
             echo "no BUILDBUDDY_API_KEY secret: reading the remote cache with the public read-only key (cache_read)"
+            # the disk cache .bazelrc already writes (build --disk_cache), shared within the run (above)
+            echo "FORK_CACHE=$HOME/.cache/bazel-disk" >> "$GITHUB_ENV"
           fi
       # THE PRODUCT (docs/BUILD_REBUILD_DESIGN_2026_10_05.md §4.1): the compile targets and the app's packaging, nothing
       # else; //tools/guards:compile_only_test holds them to compiles and file plumbing. A step of its own (until CI
@@ -426,6 +433,38 @@ jobs:
             fi
             sleep 30
           done
+      # A FORK'S RUN: THE BUILD STAGE'S DISK CACHES (docs/designs/2026-12-13-fork-run-sharing.md; the cache step above
+      # sets FORK_CACHE). The artifacts of the jobs this shard waited for, merged into its disk cache before its tests,
+      # so its Bazel finds there what the stage built (in the trial, shard-32's test step: 30 s, 468 disk cache hits,
+      # against 1145 s without; each download 5 to 9 s). Merging several is safe: a file of cas/ is named by its
+      # content, and one of ac/ by its action's key, where any job's entry is a valid result (the last written wins).
+      # A download that fails costs the shard its time, never its verdict: Bazel builds what it does not find
+      # (continue-on-error), and a file cut short fails the digest Bazel checks on reading it
+      # (--remote_verify_downloads, on by default: Bazel 9's DiskCacheClient). Only the run's own artifacts are read
+      # (no run-id), so a fork's run reads only what it built itself; a run with the key never sets FORK_CACHE.
+      - name: "a fork's run: which build jobs' disk caches to read"
+        id: fork-cache
+        if: env.FORK_CACHE != '' && inputs.wait-for != ''
+        env:
+          WAITS: ${{ matrix.lane.waits }}
+          PLATFORM: ${{ inputs.platform }}
+        run: |
+          set -euo pipefail
+          # the artifacts' names: fork-cache=<platform>=<build job's key>; a glob of one name has no braces
+          read -ra keys <<< "$WAITS"
+          if [ "${#keys[@]}" -eq 0 ]; then p="fork-cache=$PLATFORM=*"
+          elif [ "${#keys[@]}" -eq 1 ]; then p="fork-cache=$PLATFORM=${keys[0]}"
+          else p="fork-cache=$PLATFORM={$(IFS=,; echo "${keys[*]}")}"; fi
+          echo "reading: $p"
+          echo "pattern=$p" >> "$GITHUB_OUTPUT"
+      - name: "a fork's run: the build jobs' disk caches"
+        if: env.FORK_CACHE != '' && inputs.wait-for != ''
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with:
+          pattern: ${{ steps.fork-cache.outputs.pattern }}
+          path: ${{ env.FORK_CACHE }}
+          merge-multiple: true
       - name: the warehouse lane's three native images, built before its tests
         # well under the job's 90 minutes: Bazel hung after its last test 4 times in 21 days (PLAN.md 1.3); a timed-out
         # step is an infrastructure failure the auto-rerun workflow retries
@@ -662,6 +701,24 @@ jobs:
           set -euo pipefail
           . tools/ci/lane-flags.sh
           bazel build "${flags[@]}" --skip_incompatible_explicit_targets //python:wheel || bazel_exit $?
+      # A FORK'S RUN: A BUILD JOB'S DISK CACHE, for the late shards that wait for it (the steps after the wait, above):
+      # what the job built and the cache entries it read, zipped (compression-level 1: most of it is jars and images,
+      # already compressed): 50 MB for a native image, 199 MB for the product, 480 MB for the stage in the trial; kept
+      # a day, as long as a run's reruns need it. Only after a green build (the step's default `if`): a stage job that
+      # failed fails its shards anyway. Named by the platform too, so two platforms' stages in one run never share a
+      # name.
+      - name: "a fork's run: the build job's disk cache"
+        if: env.FORK_CACHE != '' && inputs.mode == 'builds'
+        uses: actions/upload-artifact@v4
+        with:
+          name: fork-cache=${{ inputs.platform }}=${{ matrix.lane.key }}
+          path: |
+            ${{ env.FORK_CACHE }}/ac
+            ${{ env.FORK_CACHE }}/cas
+          retention-days: 1
+          compression-level: 1
+          overwrite: true
+          if-no-files-found: ignore
       # THE JOB'S RESULTS (CI where Bazel judges, 2026-12-10): tools/ci/bep.py's description of Bazel's event log, every
       # test job's, PR or night, for the job's summary, the night's report (tools/ci/night_report.py) and later the rerun
       # rule. A step of its own, after the Bazel step whatever it did, even cut by its timeout (the audit of PR #188,
