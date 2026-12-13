@@ -57,7 +57,10 @@ decides who writes the action cache, never who reads. Only our CI writes, as tod
    `~/.bazelrc` in place of today's warning.
 4. **Cloud sessions read by default.** `tools/cloud-distdir.sh` already writes the container's `~/.bazelrc`; it adds
    `common --config=cache_read`. `docs/CLOUD_SESSIONS.md` says so.
-5. **Desks opt in** with `--config=cache_read`, or the same line in their own `~/.bazelrc`.
+5. **Desks opt in** with `--config=cache_read`, per command. (The same line in a `~/.bazelrc`, as this design first
+   said, reaches every Bazel workspace on the machine, and one without this repository's `.bazelrc` stops: "Config
+   value 'cache_read' is not defined in any .rc file"; found by the audit of #283. A cloud session's container holds
+   this repository's workspace, so the script's line stays there, and `docs/CLOUD_SESSIONS.md` names the trap.)
 
 ## The downsides, and what answers each
 - **Anyone can read the cache and spend our BuildBuddy quota.** The cache holds a public repository's build outputs,
@@ -74,6 +77,10 @@ decides who writes the action cache, never who reads. Only our CI writes, as tod
   and a desk only where its flags match CI's. The proof measures Linux.
 - **Read-only might not be enforced.** BuildBuddy's docs promise the behaviour without saying where it is enforced.
   The proof tests it before the key is public.
+- **A fork's test job can now end on a cache failure** (exit 39: `.bazelrc`'s `test:remote` leaves it to a rerun of
+  the job), and `auto-rerun.yml` never reruns a fork's run (`tools/ci/rerun.py`'s `owned()`), so a maintainer reruns
+  that job by hand; found by the audit of #283. A rare failure, as on same-repo runs; rerunning a fork's runs is a
+  question of its own.
 
 ## What it will not do
 - Fork runs, cloud sessions and desks never write to the cache. A fork PR's second push rebuilds its own changes
@@ -134,7 +141,9 @@ decides who writes the action cache, never who reads. Only our CI writes, as tod
    the key a file CI had fetched (legend-pure's archive, with no local fallback) and refused one it would have to
    fetch ("FetchBlob requires CAS write permission to fetch missing content"); Bazel then downloads that file itself
    (checked in a cloud session). So `cache_read` has the downloader, with the local fallback. The key the user then
-   pasted got BuildBuddy's same answer to an upload, checked before it was committed.
+   pasted got BuildBuddy's same answer to an upload, checked before it was committed. The user was asked to delete
+   the temporary secret once the key was committed; its pull request records the deletion.
+2. **No secret in the cache:** above, done before the key was committed.
 3. **The PR's own CI:** its pull request.
 4. **A cold build in a cloud session** (4 cores; empty caches, a fresh output base, fetching apart from building):
    `tools/cloud-distdir.sh //:java` then a build of `//:java`, then the same for `//core:core_tests_root` and

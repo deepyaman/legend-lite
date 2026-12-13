@@ -11,7 +11,8 @@
 # 2. adds `common --distdir=<dir>` to ~/.bazelrc ($LEGEND_DISTDIR, default ~/.cache/legend-lite/distdir): Bazel then
 #    looks there first for a file named as the download URL's last segment; and `common --config=cache_read`, so the
 #    session reads the remote cache with the public read-only key (.bazelrc says why that is safe): it downloads what
-#    CI built and uploads nothing;
+#    CI built and uploads nothing (another Bazel workspace in the container then needs `bazel --nohome_rc`:
+#    docs/CLOUD_SESSIONS.md);
 # 3. runs `bazel fetch --keep_going` and reads which archives Bazel could not download ("Error downloading [<url>]");
 # 4. gets each one another way: Bazel's own mirror (mirror.bazel.build/<host>/<path>), else the tree at that ref
 #    cloned with git and packed as GitHub packs it (`git archive --prefix=<repo>-<ref>/ | gzip -n`: byte-identical);

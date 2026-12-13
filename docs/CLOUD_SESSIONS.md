@@ -75,7 +75,11 @@ action run here; legend-engine and legend-pure cloned and packed).
   runs again, and a test of changed code runs because its inputs changed.
 - **Nothing goes up.** The key cannot upload (BuildBuddy enforces it), and the config sends no build events.
 - **Without the cache,** for one command: `--remote_cache= --experimental_remote_downloader=`; for the session:
-  delete the line from `~/.bazelrc`. A desk opts in with `--config=cache_read`, or the same line in its `~/.bazelrc`.
+  delete the line from `~/.bazelrc`.
+- **The line is in `~/.bazelrc`, so it reaches every Bazel workspace in the container,** and one without this
+  repository's `.bazelrc` stops at once: `Config value 'cache_read' is not defined in any .rc file`. Run another
+  workspace with `bazel --nohome_rc ...`, or delete the line. A desk opts in per command, `--config=cache_read`, for
+  the same reason.
 
 ## Other traps
 

@@ -5,10 +5,11 @@
 # Nothing here installs Java, Maven or the upstream checkouts: Bazel fetches the
 # pinned JDK, the jar pools and the legend-engine / legend-pure release archives
 # itself (MODULE.bazel), from their lock files and sha256s, through BuildBuddy's remote
-# downloader (below) when the run has BuildBuddy's key, which keeps each pinned file by
-# its sha256; a run without the key (a fork's PR) fetches them from their sources. No
-# Actions cache holds the downloads (CI where Bazel judges, PR 4, 2026-12-10: measured,
-# then deleted).
+# downloader (below), which keeps each pinned file by its sha256: a run with BuildBuddy's
+# key fetches through it, and a run without (a fork's PR) reads it with the public
+# read-only key (.bazelrc's `cache_read`), which BuildBuddy serves only files a run with
+# the key already fetched; Bazel fetches the rest from their sources. No Actions cache
+# holds the downloads (CI where Bazel judges, PR 4, 2026-12-10: measured, then deleted).
 name: gates (run)
 
 on:
@@ -292,7 +293,9 @@ jobs:
       # secret (a fork's PR: no secret reaches it) the job reads the cache with the public read-only key, .bazelrc's
       # `cache_read` config (docs/designs/2026-12-13-public-read-only-cache.md): it downloads what our CI built and
       # uploads nothing, so a fork's PR no longer builds everything on its own runners (24.6 minutes, the median of
-      # 2026-12-11 to 13, against 4.1 for a same-repo PR).
+      # 2026-12-11 to 13, against 9.0 for a same-repo PR that changes core). With the cache, a fork's test job can end
+      # on a cache failure (exit 39, .bazelrc's `test:remote`), and auto-rerun.yml never reruns a fork's run
+      # (tools/ci/rerun.py's owned()): a maintainer reruns that job by hand.
       - name: the remote cache (BuildBuddy)
         env:
           BUILDBUDDY_API_KEY: ${{ secrets.BUILDBUDDY_API_KEY }}

@@ -128,15 +128,18 @@ test:remote --experimental_remote_cache_eviction_retries=0
 # user 2026-12-13): `--config=cache_read` is the `remote` config with BuildBuddy's read-only key, for a build that has
 # no write key: a fork's PR in CI (gates-run.yml), a cloud session (tools/cloud-distdir.sh), a desk that asks for it.
 # The key is PUBLIC, deliberately: it can download from the cache and upload nothing, which BuildBuddy enforces
-# (proven 2026-12-13, runs 49125834351 and 49126059360: an upload forced on with this key left no entry the write key
-# could find). It is the one key committed here, the named exception to "nobody pastes a key anywhere" (AGENTS.md's
-# traps; docs/decisions/dev-loop-and-landing-2026-12-09.md, amended 2026-12-13). It sends no build events (an empty
-# bes_backend): anyone's build would otherwise file its invocation, command line included, in our account. If the key
-# is abused, a new one replaces it here, one line. The remote downloader, as CI's (gates-run.yml): BuildBuddy serves
-# this key a pinned file CI's downloads already fetched (legend-pure's archive, run 49126263388, with no local
-# fallback) and refuses one it would have to fetch ("FetchBlob requires CAS write permission to fetch missing content",
-# run 49126059360), which Bazel then downloads itself; a cloud session's refused GitHub archives
-# (docs/CLOUD_SESSIONS.md) come this way. Bazel still checks every file against the checksum the build pins.
+# (proven 2026-12-13, runs 49125834351 and 49126059360, with the read-only key as a temporary secret: an upload forced
+# on left no entry the write key could find; and the value below, before it was committed, got BuildBuddy's same
+# refusal: "not authorized to write local results to the remote cache"). It is the one key committed here, the named
+# exception to "nobody pastes a key anywhere" (AGENTS.md's traps; docs/decisions/dev-loop-and-landing-2026-12-09.md,
+# amended 2026-12-13). It sends no build events (an empty bes_backend): anyone's build would otherwise file its
+# invocation, command line included, in our account. If the key is abused, a new one replaces it here, one line. The
+# remote downloader, as CI's (gates-run.yml): BuildBuddy serves this key a pinned file CI's downloads already fetched
+# (legend-pure's archive, run 49126263388, with no local fallback) and refuses one it would have to fetch ("FetchBlob
+# requires CAS write permission to fetch missing content", run 49126059360), which Bazel then downloads itself; a cloud
+# session's refused GitHub archives (docs/CLOUD_SESSIONS.md) come this way. Bazel still checks every file against the
+# checksum the build pins. A ~/.bazelrc line naming this config stops Bazel in any workspace without this file
+# ("Config value 'cache_read' is not defined"): docs/CLOUD_SESSIONS.md.
 common:cache_read --config=remote
 common:cache_read --remote_header=x-buildbuddy-api-key=BoXOSINENo5cX316OsoX
 common:cache_read --bes_backend=
