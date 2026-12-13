@@ -853,8 +853,10 @@ public final class Lowerer {
         }
         // a count of rows a declared key makes one is 1 (KeyedCounts: the time model's D2), then the unread pruned
         // a square root's check of a column non-negative by its definition below, left out (NonNegative), then a guard
-        // that such a root's check had kept, judged again (NullGuards.leanAll)
-        return SubselectPrune.prune(NullGuards.leanAll(NonNegative.uncheckedRoots(KeyedCounts.fold(q, tableKeys))), true);
+        // that such a root's check had kept, judged again (NullGuards.leanAll), then a value its own condition makes
+        // known read as it is (KnownConditions)
+        return SubselectPrune.prune(KnownConditions.lean(NullGuards.leanAll(NonNegative.uncheckedRoots(
+                KeyedCounts.fold(q, tableKeys)))), true);
     }
 
     /** {@code root} lowered with each relation it reads more than once written once (SharedRelations): the statement's

@@ -225,6 +225,31 @@ class ScaleCostsDuckDbTest {
     }
 
     @Test
+    @DisplayName("a value read again under its own condition, and a null test beside a comparison, are written once")
+    void aValueKnownUnderItsConditionIsReadOnce() throws SQLException {
+        // KnownConditions (the lean SQL's finishing plan, step 2, 2026-12-13): in the arm where age > 30 holds, the
+        // inner if of the same condition is its value; in an arm's condition, age IS NOT NULL beside age > 25 is left
+        // out (a WHEN that is NULL is not taken, as one that is FALSE is not); the source's WHERE keeps its own
+        // (ages 30, 40, 25, 35 and 30)
+        String query = AGED + "->extend(~q: r|if($r.age->toOne() > 30, |if($r.age->toOne() > 30, |$r.age->toOne(),"
+                + " |[])->toOne() + 1, |[]))->extend(~p: r|if($r.age->isNotEmpty() && ($r.age->toOne() > 25), |1, |0))"
+                + "->select(~[ID, q, p])->sort(~ID->ascending())";
+        String rendered = renderQuery(query);
+        assertEquals(1, count(rendered, "> 30"), rendered);
+        assertEquals(1, count(rendered, "IS NOT NULL"), rendered);
+        List<List<Double>> expected = new ArrayList<>();
+        for (int age : List.of(30, 40, 25, 35, 30)) {
+            expected.add(java.util.Arrays.asList(age > 30 ? age + 1.0 : null, age > 25 ? 1.0 : 0.0));
+        }
+        List<List<Double>> got = new ArrayList<>();
+        for (List<Object> row : Lean.run(MODEL, query, SqlIslandCases.RUNTIME, session).rows()) {
+            got.add(java.util.Arrays.asList(row.get(1) == null ? null : ((Number) row.get(1)).doubleValue(),
+                    ((Number) row.get(2)).doubleValue()));
+        }
+        assertEquals(expected, got);
+    }
+
+    @Test
     @DisplayName("a Float division by zero and a log of 0 raise, as legend-pure does; a guarded division writes no check")
     void aFloatDivisionByZeroAndALogOfZeroRaise() throws SQLException {
         // legend-pure raises for a zero divisor of every number and for a log at or below 0, in its own words, where

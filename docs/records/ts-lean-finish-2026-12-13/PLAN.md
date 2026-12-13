@@ -41,7 +41,7 @@ measurement on its final commit.
 | # | step | what it changes | its target | PR | measured after |
 |---|---|---|---|---|---|
 | 1 | rows forms for `volatility` and `sharpe_ratio` | the library (each word's rows form, as its line form answers) | the island's Sharpe 7.7 s toward 1 s; spec-15, spec-16 down | #277 | the ramps only (below), and the lowering's `NullGuards.leanAll`. Measured on the final commit against main, every statement whose SQL changed, side by side, best of 5: the island's Sharpe 7.81 s to 4.55 s, ramp C 2.52 s to 0.99 s, ramp B 0.81 s to 0.35 s. No other statement's SQL changes (spec-15 and spec-16 among them), so none is slower |
-| 2 | the pairs trade | the words spec-13 and guide-13 read without a rows form, or that recompute one regression | spec-13 11.0 s and guide-13 5.5 s toward 2 s | | |
+| 2 | the pairs trade | the words spec-13 and guide-13 read without a rows form, or that recompute one regression | spec-13 11.0 s and guide-13 5.5 s toward 2 s | step 2's PR | the lowering's KnownConditions (below). On the final commit against main with step 1, every changed statement side by side, best of 5: the documents' 17 changed 23.4 s to 18.7 s (spec-13 10.85 s to 7.61 s, guide-13 5.46 s to 4.65 s, spec-15 3.37 s to 2.85 s), the gallery's 14 9.56 s to 9.08 s, the island's Sharpe 4.51 s to 4.31 s; none slower. The target's 2 s is not reached: the z-score itself (the calendar window's statistics over the regression's residual) is the next cost |
 | 3 | design A, A1 | the lowering: a checked value written once, read by name | the documents down; the gallery's raises down | | |
 | 4 | design A, A2 | the lowering: a passed key check establishes the key | the documents down by the prototype's share (32.5 s to 28.1 s at 98570429ad: 14%) from the baseline's 33.1 | | |
 | 5 | the gallery's tail | each statement over 1 s (22, 48 s in all), word by word, against a hand-written version where one exists (ramp C: 0.4 s) | each within 3 times its hand version, or the reason written here | | |
@@ -68,6 +68,15 @@ Step 1 also judges again, after the final passes, a guard whose test reads a squ
 was judged while the root still held its check, which NonNegative leaves out only at the end. Only such a guard, never
 a canon of printed text (#277's audit: a cast is not NULL-strict on every database), so no other statement's SQL
 changes and no pin moves.
+
+**Step 2 (2026-12-13).** The pairs trade's position (`CASE WHEN z > 2 THEN -1 WHEN z < -2 THEN 1 ELSE 0 END`) read
+the z-score four times and its points test five, each written out in full: the z-score's points
+`CASE WHEN <points> THEN zscore END` written again under a CASE of the same points, and SQL's NULL logic spelled
+`z IS NOT NULL AND z > 2`. Two exact identities (`lowering/KnownConditions`) read it twice and its points once: a
+value under its own CASE arm's condition is that value; and in a value CASE's condition, `x IS NOT NULL` beside a
+comparison of `x` is left out. Applied also to WHEREs and checks, the second made two_grids C 2.0 s to 4.0 s and
+guide-14 0.40 s to 0.98 s (Snowflake plans by those null tests), though spec-16 went from 3.0 s to 0.7 s: so it is
+kept to value CASEs, and spec-16's gain is a finding for later.
 
 ## Method
 
