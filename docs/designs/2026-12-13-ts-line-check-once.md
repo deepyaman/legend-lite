@@ -54,10 +54,17 @@ Two library changes in `projects/timeseries/model.pure`, one PR each, each measu
      `filter(r | lines::once($r.n))`, on the line's own rows, after n is counted. Today it wraps each value instead.
    - A filter that holds the check never drops a row: it is TRUE or it raises. So every answer is the same, and the
      refusal keeps its words.
-   - **What changes is where it refuses.** Today the check runs where a value is evaluated. A date of several rows that
-     no evaluated value reads answers: a row the meeting of two lines drops, or one whose value no reader takes.
-   - After the change, a word that reads a line in order refuses the line wherever it has several rows on one date. That
-     is S149's wording ("over a line with several rows on one date ... is refused"), and the row is amended to say so.
+   - **Where it refuses: the same inputs, no longer left to the engine.** In SQL's own terms every row of a derived
+     table is computed, so today's check, in each value of the line's select, raises on exactly the inputs a check
+     in the line's filter raises on: a line with several rows on one date. That is S149's wording ("over a line with
+     several rows on one date ... is refused").
+     - What differs is the engines. They skip work no reader needs, and a check inside a value goes with it.
+     - Found by the hand-written targets (2026-12-13): with one line empty and the other holding a duplicate date,
+       DuckDB answers lite's correlation_A, regression_A and regression_B with no rows instead of refusing. It skips
+       the duplicated line's side of a join whose other side is empty, and the checks inside its values with it.
+       lite's lead_lag statements, and all five hand versions, refuse.
+     - A check in the line's own filter is part of what decides the line's rows, so no engine skips it while it
+       reads the line. The refusal is the same on every database, and S149's row says so.
    - The calendar windows, the whole-line figures and the per-point ones are not checked, as today.
 2. **The correlation family's pairs read once.**
    - `correlation` (with `rSquared`, `leadLag` and the rest of the family over `pairs`) takes `corr` over its masked pairs
@@ -71,8 +78,9 @@ No new mechanism, no lowering pass, no change to the meeting check (D1, 0.02 s).
 ## What it will not do
 
 - Change a refusal's words, or which words are checked.
-- Change any answer. The only behaviour that moves is a refusal: a line with several rows on one date is refused where
-  today one of those rows went unread. The tests that move, if any, are listed for the user before the PR lands.
+- Change any answer, or what SQL's own terms refuse. The behaviour that can move is an engine's: where an engine
+  skips today's check with the value it was inside (DuckDB, one line empty and the other duplicated), the statement
+  refuses after. The tests that move, if any, are listed for the user before the PR lands.
 - Take the variance from the five sums instead of its own windows. It would round otherwise in the last digit, a moved
   answer, so it is left out.
 - Touch the product's own guards (division, root, date range).
@@ -82,8 +90,8 @@ No new mechanism, no lowering pass, no change to the meeting check (D1, 0.02 s).
 - **Answers and refusals:** the #TS suites (`ts_documents_test`, `ts_island_test`, `ts_adversarial_test`,
   `ts_gsquant_parity_test`, `timeseries_library_test`), the replay's targets, the corpus, and the gallery's 216 statements
   compared row by row on DuckDB.
-- **The refusal that moves:** a new test whose duplicate date sits only on rows the meeting of two lines drops. It
-  answers today and is refused after, with S149's words.
+- **The refusal made engine-independent:** a new test, one line empty and the other with a duplicate date. On DuckDB
+  it answers today (no rows) and is refused after, with S149's words; every database refuses it after.
 - **The target:** Snowflake's compile of every statement whose SQL changes, side by side against main, best of 5, with
   nothing slower. The correlation family is to come within 3 times its hand version, or the reason is written in the
   plan.
