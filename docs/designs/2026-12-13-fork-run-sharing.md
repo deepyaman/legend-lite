@@ -12,7 +12,8 @@ then this page and the PR if it worked)
   minutes. Its slowest job, shard-32, took 24.8 of them. Its test step took 1145 s: 876 remote cache hits, and the rest
   built on the runner, the generators the build stage had just built among them. Every other job ended within 14
   minutes. A same-repo PR that changes core takes 9.0 at the median.
-- **Forks change core.** Five of the last six fork PRs did (#262, #259, #108, #107; #265 and #217 changed only docs).
+- **Forks change core.** Four of the last six fork PRs did: #262, #259 and #165 changed `core/`, and #164 `core/` and
+  the build; #265 and #217 changed only docs.
 
 ## The rulings it rests on
 - The merge flow (`docs/decisions/merge-flow-2026-12-10.md`, section 1): CI policy starts from a signed-off design.
@@ -30,10 +31,12 @@ then this page and the PR if it worked)
   an artifact of the run, named `fork-cache=<platform>=<job key>`, kept one day, zipped at compression level 1.
 - **Each late shard downloads what it waits for.** After the wait for the build stage, a late shard downloads the
   artifacts of the jobs it waits for (its `waits_for` in `tools/ci/shards.json`), merged into its own disk cache. Bazel
-  looks in the disk cache before the remote one, so it finds there what the stage built. A disk cache's files are
-  named by their content, so merging several is safe.
+  looks in the disk cache before the remote one, so it finds there what the stage built. Merging several is safe: a
+  file of `cas/` is named by its content, and one of `ac/` by its action's key, where any job's entry is a valid result
+  (the last written wins).
 - **A failed download costs time, never a verdict.** The download step has `continue-on-error`. Bazel builds whatever
-  it does not find.
+  it does not find. A file cut short fails the digest Bazel checks when it reads one (`--remote_verify_downloads`, on
+  by default; `DiskCacheClient.downloadBlob` in Bazel 9.0.0's source, read, not run).
 - **Why not the existing mechanisms.** The remote cache needs a write key, and giving one to a fork is the
   cache-poisoning hole. The Actions cache is keyed by ref and shared with the repository's other caches in one
   10 GB budget. Artifacts are scoped to their run, can be overwritten by a rerun, are picked by a glob, and expire
@@ -44,6 +47,8 @@ then this page and the PR if it worked)
   A second push to the same fork PR builds its change again.
 - **No early shards.** They read no piece of the build stage, so they download nothing.
 - **No platform without a stage.** A `run-platforms` run's lanes do not wait for a stage, so they download nothing.
+- **No `run-heavy` jobs.** A fork's `linux-heavy` jobs wait for the stage through `needs:`, not its wait step, so they
+  download nothing either.
 - **No remote execution, and no second BuildBuddy account for forks.**
 
 ## Safety
@@ -56,12 +61,14 @@ then this page and the PR if it worked)
 ## The proof
 | | #286 (no sharing) | #287, the spike | #287, the final steps |
 |---|---|---|---|
-| The run | 25.2 min | 8.2 min | 8.2 min, every job green |
+| The run | 25.2 min | 8.2 min, one guard red (below) | 8.2 min, every job green |
 | shard-32, the job | 24.8 min | 5.7 min | 6.2 min |
 | shard-32, its test step | 1145 s | 30 s (468 disk cache hits) | 30 s (468 disk cache hits) |
 
 - Runs 49141054037 (#286), 49146000522 (the spike) and 49147318284 (the final steps). Each simulated a fork with an
   empty `BUILDBUDDY_API_KEY` and a comment line in `core/src/main/java/com/legend/Compiler.java`.
+- The spike's one red job was shard-20's `//tools/ci:night_test`: its steps sat between the test step and the
+  warehouse's two steps after it, which that guard holds together. The final steps come after those two.
 - **The cost, from the spike:**
   - Each upload took 1 to 10 s, and each download 5 to 9 s.
   - The zipped artifacts came to 480 MB for the stage: the product 199 MB, each native image about 50 MB, each
@@ -74,7 +81,8 @@ then this page and the PR if it worked)
 - **Storage.** A fork run that changes core keeps about 0.5 GB of artifacts for a day. GitHub's billing page describes
   storage measured "for private repositories". This repository already keeps 85,849 artifacts, which suggests a public
   repository's are not billed, but the organization's billing page is the place to confirm it.
-- **Downloads.** Each late shard downloads 300 to 500 MB, in under 10 s on GitHub's runners.
+- **Downloads.** Each late shard downloads 200 to 500 MB (200 when it waits for the product job alone), in under
+  10 s on GitHub's runners.
 - **Reruns.** A shard rerun more than a day later finds no artifacts, and builds everything itself: slow, but correct.
 - **Partial entries.** A disk cache also holds the cache entries of remote hits, whose outputs it does not hold
   (`--remote_download_minimal`). Bazel fetches those outputs from the remote cache, as the spike's shards did.

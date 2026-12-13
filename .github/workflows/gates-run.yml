@@ -436,10 +436,12 @@ jobs:
       # A FORK'S RUN: THE BUILD STAGE'S DISK CACHES (docs/designs/2026-12-13-fork-run-sharing.md; the cache step above
       # sets FORK_CACHE). The artifacts of the jobs this shard waited for, merged into its disk cache before its tests,
       # so its Bazel finds there what the stage built (in the trial, shard-32's test step: 30 s, 468 disk cache hits,
-      # against 1145 s without; each download 5 to 9 s). A disk cache's files are named by their content, so merging
-      # several is safe. A download that fails costs the shard its time, never its verdict: Bazel builds what it does
-      # not find (continue-on-error). Only the run's own artifacts are read (no run-id), so a fork's run reads only
-      # what it built itself; a run with the key never sets FORK_CACHE.
+      # against 1145 s without; each download 5 to 9 s). Merging several is safe: a file of cas/ is named by its
+      # content, and one of ac/ by its action's key, where any job's entry is a valid result (the last written wins).
+      # A download that fails costs the shard its time, never its verdict: Bazel builds what it does not find
+      # (continue-on-error), and a file cut short fails the digest Bazel checks on reading it
+      # (--remote_verify_downloads, on by default: Bazel 9's DiskCacheClient). Only the run's own artifacts are read
+      # (no run-id), so a fork's run reads only what it built itself; a run with the key never sets FORK_CACHE.
       - name: "a fork's run: which build jobs' disk caches to read"
         id: fork-cache
         if: env.FORK_CACHE != '' && inputs.wait-for != ''
