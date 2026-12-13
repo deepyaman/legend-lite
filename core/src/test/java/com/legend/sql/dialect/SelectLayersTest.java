@@ -252,6 +252,35 @@ class SelectLayersTest {
     }
 
     @Test
+    void aTopQualifysFilterStaysAboveEveryWindowItsCheckGoesWhereItsReadsAre() throws SQLException {
+        // the answer's own filter beside the check in the top's QUALIFY (total_return B's, excess D's): the check is
+        // written where its reads are, the filter stays the top's, a WHERE above every window -- it drops rows the
+        // windows below read
+        SqlSelect l1 = level(PRICES, as(col("t0", "SYMBOL"), "SYMBOL"), as(col("t0", "DAY"), "DAY"),
+                as(col("t0", "CLOSE"), "CLOSE"), as(over("t0", avg(col("t0", "CLOSE"))), "a"));
+        SqlSelect l2 = level(below(l1, "t1"), as(col("t1", "SYMBOL"), "SYMBOL"), as(col("t1", "DAY"), "DAY"),
+                as(col("t1", "CLOSE"), "CLOSE"), as(SqlExpr.Call.of(SqlFn.TIMES, col("t1", "a"), new SqlExpr.IntLit(2)), "b"));
+        SqlExpr count = new SqlExpr.WindowCall(new SqlAgg.Reducer(SqlAgg.Fn.COUNT, List.of(col("t2", "CLOSE")), false,
+                List.of()), List.of(col("t2", "SYMBOL"), col("t2", "DAY")), List.of(), null);
+        SqlExpr checked = new SqlExpr.Case(List.of(new SqlExpr.Case.When(SqlExpr.Call.of(SqlFn.GREATER, count,
+                new SqlExpr.IntLit(100)), SqlExpr.Call.of(SqlFn.ERROR, new SqlExpr.RaiseText(
+                        com.legend.sql.RaiseKind.DIVIDE_BY_ZERO, List.of())))), new SqlExpr.BoolLit(true),
+                SqlExpr.Reason.RAISE);
+        SqlExpr kept = SqlExpr.Call.of(SqlFn.GREATER, col("t2", "b"), new SqlExpr.IntLit(30));
+        SqlSelect top = level(below(l2, "t2"), as(col("t2", "SYMBOL"), "SYMBOL"), as(col("t2", "DAY"), "DAY"),
+                as(col("t2", "b"), "b")).withQualify(SqlExpr.Call.of(SqlFn.AND, checked, kept))
+                .withOrderBy(List.of(SqlSelect.SortKey.asc(col("t2", "DAY"))));
+        SqlQuery out = new SelectLayers(java.util.function.UnaryOperator.identity()).rewriteRoot(top);
+        List<SqlSelect> levels = levels(out);
+        assertTrue(levels.stream().allMatch(l -> l.qualify() == null), "no QUALIFY");
+        String sql = new DuckDb().render(out);
+        assertEquals(1, sql.split("> 100", -1).length - 1, "the check once: " + sql);
+        assertTrue(sql.lastIndexOf("> 30") > sql.lastIndexOf("AVG("), "the filter above the window: " + sql);
+        assertEquals(answer("SELECT SYMBOL, DAY, b FROM (SELECT SYMBOL, DAY, AVG(CLOSE) OVER (PARTITION BY SYMBOL"
+                + " ORDER BY DAY) * 2 AS b FROM PRICES) WHERE b > 30 ORDER BY DAY"), answer(sql), sql);
+    }
+
+    @Test
     void aWhereThatCanDropARowEndsTheChain() {
         // a check whose ELSE is FALSE or NULL drops a row: a filter, whose rows are its level's own -- the chain stops
         // there, so the mean above it reads the rows it kept, a window of its own, never the one below
