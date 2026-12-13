@@ -141,3 +141,28 @@ so the chain reads through it, and writes the check again as a WHERE of the lowe
 column (an engine may skip a column no one reads, and the check with it). It is the one change to the lowering; the
 rest of the design stands. The hazard of 2026-11-06 was measured first, as the design required: H2's planner no longer
 nests such a filter (`ts_island_test`'s heap peaks about 200 MB of 512).
+
+## Amended 2026-12-13 (second): three more lowering changes, and the targets as measured
+
+**Signed off:** the user, 2026-12-13: "Yes, amend and merge", answering "C2 (#289) now: gallery 62.0 s → 49.3 s
+(−21%), excess D and total_return B faster than main, answers unchanged. It made three lowering changes beyond the
+approved design (keyed counts folded in a QUALIFY; C1's rewrite reading a QUALIFY; the top QUALIFY's check moved to
+where its inputs are). Left short: spec-02 +0.07 s (the grid's 3 copies), lead_lag 1.8 s vs 0.9 s (C3's keys). Amend
+the design, accept those two, run the third audit round and merge?"
+
+The measurement found three things the first amendment did not foresee, each now part of this design:
+- **A keyed count's check in a QUALIFY.** With the check a filter, a line of a table whose key is its instrument and
+  date had its check in a QUALIFY, where the keyed fold did not reach it. `KeyedCounts` folds such a count to 1 there
+  too, drops a clause left TRUE, and writes a QUALIFY left with no window as the WHERE it then is (DuckDB refuses a
+  QUALIFY with no window function: guide-06, guide-07) -- not under a GROUP BY, a HAVING or an aggregate with no keys,
+  nor where the QUALIFY holds a subquery.
+- **C1's rewrite reads a QUALIFY.** The answer's not-null filter now sat in a QUALIFY beside the check, where
+  `NotNullColumns` did not read it (reversion B 2.9 s back to 5.0 s); it reads a QUALIFY as it reads a WHERE.
+- **The outermost word's check.** Its line is the statement's whole value, so its check was a window over everything
+  the statement computes, in the top's QUALIFY. `SelectLayers` writes that check where its reads are, as it does a
+  checking WHERE, the QUALIFY's other filters staying the top's WHERE above every window (excess D 1.71 s on main to
+  1.47 s, total_return B 139 ms to 127 ms).
+
+The targets, as measured and accepted: nothing slower beyond the noise but spec-02, +0.07 s, whose check runs in the
+three copies of each line the answer's grid reads (a finding of the plan); lead_lag A and B at 1.86 s and 1.82 s, from
+3.7 s, the rest left to the plan's step C3 (declared keys).
