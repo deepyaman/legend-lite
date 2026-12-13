@@ -1,0 +1,96 @@
+# The #TS order check, once a line in the line's own filter; the correlation family's pairs read once (2026-12-13)
+
+Not yet signed off.
+
+## The problem
+
+The lean SQL's finishing plan (`docs/records/ts-lean-finish-2026-12-13/PLAN.md`), step 5: the gallery's statements over
+1 s, each against a hand-written version. Six of them are one word: correlation_A and _B, vol_corr_C and _D, two_grids_C
+and bonds_C (the rolling correlation of two lines' returns, 63 rows; about 2 s each). Their Snowflake compile, taken
+apart by hand on main 61831be880 (`EXPLAIN`, best of 5). The later rows drop pieces, so they answer differently: they
+show where the time goes, not a change to make.
+
+| correlation_A | compile |
+|---|---|
+| lite today | 1.98 s |
+| without the order check on each value (D8, below) | 1.24 s |
+| also without the two lines' meeting check (D1) | 1.22 s |
+| also without the pair masking repeated inside each window sum | 0.72 s |
+| written by hand: the returns, the pairs masked once, five sums, the variance windows, both checks inside the values | 0.97 s |
+| the same, the order check in each line's own WHERE instead | 0.47 s |
+| the same, the order check in no value at all (the meeting check kept) | 0.43 s |
+| a bare hand version: the returns, the pairs, five sums; no check, no variance windows | 0.12 s |
+
+Two costs dominate:
+- **The order check (D8, register S149).** `timeseries::lines::untied` wraps every value of a line read in order in
+  `CASE WHEN (CASE WHEN n > 1 THEN <fail> ELSE TRUE END) THEN v END`, where n is the line's rows on that date, itself a
+  window. Each of the word's eight window sums then reads a value that holds a raise and a second window.
+  - Writing the raise as one literal, or flattening the two CASEs into one, helps little: 0.73 s and 0.81 s against
+    0.97 s.
+  - Moving the check out of the values does help: applied to lite's own SQL, it takes the six statements from 11.5 s to
+    7.9 s, and regression_B from 3.2 s to 2.3 s.
+- **The pairs.** `timeseries::correlation` computes its pairs (`pairs(first, second, ~pa, ~pb)`, each side NULL where the
+  other is) but takes `corr` over the raw columns. Snowflake has no CORR over a sliding window, so its dialect writes the
+  five sums, each masking the raw columns again (`CASE WHEN b IS NULL THEN NULL ELSE a END`).
+
+## The rulings it rests on
+
+- **S149** (the user, 2026-11-06, "Refuse, name the fix"; widened the same day, "Okay extend the refusal"). Over a line
+  with several rows on one date, a word that reads it in order is refused, naming the fix. The reason: SQL keeps no
+  order among one date's rows, so no answer is better than an arbitrary one.
+- **The lean SQL design** (`docs/designs/2026-12-12-ts-lean-sql.md`). Every answer stays; no branching by database.
+- **The second tenet** (`docs/TENETS.md`). What is refused is Pure's to decide. Both changes here are in the library, in
+  Pure; the translator and the lowering are unchanged.
+- **Design A** (`docs/designs/2026-12-12-ts-checks-once.md`). Its rule "nothing here answers where today it refuses, or
+  refuses where today it answers" is kept for the pairs. It is changed, on the user's word, for the order check's
+  placement (below).
+
+## The approach
+
+Two library changes in `projects/timeseries/model.pure`, one PR each, each measured on Snowflake before and after:
+
+1. **The order check, once a line.**
+   - `lines::untied` (and the forms that wrap a value in `lines::once` the same way) filters the line once:
+     `filter(r | lines::once($r.n))`, on the line's own rows, after n is counted. Today it wraps each value instead.
+   - A filter that holds the check never drops a row: it is TRUE or it raises. So every answer is the same, and the
+     refusal keeps its words.
+   - **What changes is where it refuses.** Today the check runs where a value is evaluated. A date of several rows that
+     no evaluated value reads answers: a row the meeting of two lines drops, or one whose value no reader takes.
+   - After the change, a word that reads a line in order refuses the line wherever it has several rows on one date. That
+     is S149's wording ("over a line with several rows on one date ... is refused"), and the row is amended to say so.
+   - The calendar windows, the whole-line figures and the per-point ones are not checked, as today.
+2. **The correlation family's pairs read once.**
+   - `correlation` (with `rSquared`, `leadLag` and the rest of the family over `pairs`) takes `corr` over its masked pairs
+     (`rowMapper($r.pa, $r.pb)`), not over the raw columns.
+   - Masking a pair that is already masked changes nothing: the same pairs, the same answers.
+   - The PR measures whether the lowering keeps `pa` and `pb` as columns read by name, and adds nothing if the plain
+     change already reaches the hand version's shape.
+
+No new mechanism, no lowering pass, no change to the meeting check (D1, 0.02 s).
+
+## What it will not do
+
+- Change a refusal's words, or which words are checked.
+- Change any answer. The only behaviour that moves is a refusal: a line with several rows on one date is refused where
+  today one of those rows went unread. The tests that move, if any, are listed for the user before the PR lands.
+- Take the variance from the five sums instead of its own windows. It would round otherwise in the last digit, a moved
+  answer, so it is left out.
+- Touch the product's own guards (division, root, date range).
+
+## The proof
+
+- **Answers and refusals:** the #TS suites (`ts_documents_test`, `ts_island_test`, `ts_adversarial_test`,
+  `ts_gsquant_parity_test`, `timeseries_library_test`), the replay's targets, the corpus, and the gallery's 216 statements
+  compared row by row on DuckDB.
+- **The refusal that moves:** a new test whose duplicate date sits only on rows the meeting of two lines drops. It
+  answers today and is refused after, with S149's words.
+- **The target:** Snowflake's compile of every statement whose SQL changes, side by side against main, best of 5, with
+  nothing slower. The correlation family is to come within 3 times its hand version, or the reason is written in the
+  plan.
+- **The tile:** `//datacube:bundle_budget_test` (the library's text is in the tile).
+
+## Tier and landing
+
+Tier 2 (the library is product code under the #TS tile's budget). Two PRs, the order check then the pairs. Each is
+audited at an effort proportional to it, with `run-cloud` on its final commit, and the register row S149 is amended in
+the first.
