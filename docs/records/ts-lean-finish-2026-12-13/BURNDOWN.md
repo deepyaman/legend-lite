@@ -1,0 +1,112 @@
+# Closing the #TS lean SQL: the burndown (2026-12-13)
+
+The user, 2026-12-13: "Great, I approve you doing whatever we need here to wrap up this program, get as close to hand
+written/floor that makes sense without hard coding or bad tricks / Let's get to the finish line! And close this out! /
+Push product learnings back into the product where it makes sense, don't force it but if we learn something very smart
+about SQL in general that everyone will benefit don't shy away from making product better only where it makes sense".
+Before that, the same day: "Yes, Let's go", adding to this plan the use of declared primary keys and NOT NULL columns.
+
+This page replaces `PLAN.md`'s steps 4 to 6. Steps 1 and 2 are merged (#277, #278); step 3 (A1) is a finding there.
+The rulings stand: the lean SQL design (`docs/designs/2026-12-12-ts-lean-sql.md`) and design A
+(`docs/designs/2026-12-12-ts-checks-once.md`). Any step below that needs a new mechanism or a new design says so.
+
+## What a statement is measured against
+
+- **Now:** Snowflake's compile of the statement at main aa95a5e1fd, best of 5 (`baseline-main-aa95a5e1fd.tsv`, 245
+  rows): the gallery's 215 statements 72.6 s in all, the documents' 29 25.4 s, the island's Sharpe 4.9 s. 35 of the
+  gallery's statements are over 0.5 s and hold 54.9 s of its 72.6.
+- **Hand:** the same statement written by an expert, with the same answers (compared on DuckDB and on Snowflake) and the
+  same checks and refusals (each check tested with data that should trip it).
+- **Floor:** the hand version without the checks. Where a check written well costs little, hand and floor are close.
+- **Ablation:** lite's own SQL with one habit removed or moved, timed only, to find what each habit costs.
+- **Reverse ablation:** the hand version with one of lite's habits put back.
+
+Per statement: `burndown-2026-12-13.tsv` (now, hand, floor, and the seconds each ablation saves).
+
+## What was learned about SQL (Snowflake's compile)
+
+1. **A check written per value is what is expensive, not the check.** The hand versions make the same checks for about
+   0.1 s each: at the line's own level, on plain columns. Lite wraps every value that reads the line in the check, so
+   each value's definition carries it. If the order check cost nothing, the 57 slowest statements would save 20.1 s.
+2. **The answer's filter `WHERE value IS NOT NULL` makes Snowflake write the value out a second time, in full.** The
+   same condition over the value's inputs, as plain columns where they are, costs little. Written that way by hand:
+   regression B 3.44 s to 1.93 s, reversion B 5.12 s to 2.76 s, correlation A 1.98 s to 1.69 s. A boolean column
+   computed beside the value and read from above saves nothing, because Snowflake writes its definition out again.
+3. **Nesting depth and a sub-expression written twice cost almost nothing**, measured by reverse ablation. Masks inside
+   sums (reversion B +1.42 s) and a computation done twice (macd C +0.28 s) do cost.
+4. **A declared primary key helps by about 30%.** With PRIMARY KEY declared on the samples, the 44 slowest statements
+   went from 57.0 s to 40.1 s: the product already proves the checks can never fire there (KeyedCounts, then #271's
+   rule). Two got slower: interpolate A +36%, macd C +13%.
+5. **Some cost is in the program, not the SQL habits.** spec-13 is 6.5 s even by hand. spec-15 lines up its series
+   through repeated unions and joins (2.73 s; 0.38 s by hand). spec-16 computes every date when only the last one is
+   answered (2.89 s; 1.05 s by hand, 0.51 s written as an as-of).
+
+## The burndown
+
+The target is 2 times the hand version, or "done" where lite is already there. Ratios come from the same run as the
+hand version.
+
+| statement | now | hand | floor | target | the levers that reach it |
+|---|---|---|---|---|---|
+| reversion B | 5.18 | 2.40 | 1.28 | 4.80 | C1 (−2.36 by hand), C4 masks (+1.42), C3 keys (−2.25) |
+| lead_lag B | 3.91 | 0.37 | 0.33 | 0.74 | C2 (order check −2.10), C3 keys (−1.64) |
+| lead_lag A | 3.76 | 0.43 | 0.35 | 0.86 | C2 (order check −2.08), C3 keys (−1.80) |
+| regression B | 3.28 | 0.36 | 0.32 | 0.72 | C1 (−1.51 by hand), C2 (order check −1.43) |
+| basket B | 2.22 | 0.40 | 0.26 | 0.80 | C1 (filter +0.25 in reverse), C2 guards (−0.78) |
+| correlation A | 1.93 | 0.37 | 0.30 | 0.74 | C1, C2 (order check −0.97) |
+| macd C | 1.76 | 0.59 | 0.38 | 1.18 | C4 computed twice (+0.28), C2 guards (−0.66) |
+| reversion C | 1.52 | 1.25 | 0.56 | done (1.2×) | |
+| macd B | 1.18 | 0.53 | 0.39 | 1.06 | C2 guards (−0.45) |
+| regression A | 1.16 | 0.29 | 0.23 | 0.58 | C1 (filter −0.68 by ablation) |
+| basket A | 0.72 | 0.14 | 0.09 | 0.28 | C1 (filter −0.32 by ablation) |
+| sharpe A, B, C | about 1.2 | 3.1 to 3.4 | 2.2 | done: lite is faster | |
+| spec-13 | 7.55 | 6.53 | 6.30 | done (1.3×) | |
+| guide-13 | 4.47 | 2.73 | 2.83 | done (1.6×) | |
+| spec-15 | 3.00 | 0.38 | 0.30 | 0.76 | C5: the program's shape |
+| spec-16 | 2.81 | 1.05 | 0.73 | 2.10 | C5: the program's shape |
+
+Twelve more statements have the same ablation profile as correlation A: removing the order check saves about 0.8 s,
+removing the answer's filter about 1.4 s. They are correlation B, vol_corr C, D and E, beta A, B and C, benchmark A
+and B, two_grids C, bonds C and excess D, 17.8 s in all. They are judged as a family: when correlation A meets its
+target, the family is measured again, and any that falls behind gets its own hand version.
+
+## The steps, in order
+
+Each step is one PR. Its answers don't change:
+- the gallery's 215 statements, compared row by row on DuckDB;
+- the #TS suites;
+- `run-cloud` on its final commit.
+
+Its SQL pins only go down. It is measured on its final commit against main: every statement whose SQL changed, side by
+side, best of 5. A step that saves no more than the noise (about 10% on one statement), or makes any statement slower
+beyond it, is not merged; its finding is written here instead.
+
+| # | step | what it changes | its target |
+|---|---|---|---|
+| C1 | **the answer's not-null filter, on plain columns** | a general lowering pass. A filter `value IS NOT NULL` becomes the same condition over the value's inputs, passed up as plain columns: through a CASE's arms (a NULL arm is FALSE), an arithmetic's operands, and a quotient whose divisor can be neither zero nor NULL (a positive number literal in `greatest_ignore_nulls`). It helps any query whose answer is filtered on a computed value | regression B ≤ 2.0 s, reversion B ≤ 3.0 s, correlation A down, none slower. spec-15 is the watch: taking its filter away made it 12 s slower |
+| C2 | **each check once, where its inputs are** | design A's goal by a new route: the order check (D8) and the meet check (D1) written once, at the line's level on plain columns, with the refusal tied to the same rows as now. It needs PR #280's design revised and signed off first: the hand versions' placement (a QUALIFY at the line's level) is not safe as it stands, because DuckDB moved such a check above a join and skipped it, so the refusal depended on the engine's plan | lead_lag A and B ≤ 0.9 s; the correlation family down by about 0.8 s each |
+| C3 | **declared keys and NOT NULL columns** | keys are already in the product (S147, #271). The work: the two statements keys made slower (interpolate A, macd C); a paragraph telling Snowflake users that declaring a store's primary key lets lite leave out the checks it proves; reading DuckDB's catalog keys (the one catalog lite reads). NOT NULL is not measured yet: find whether a column the store declares NOT NULL reaches the lowering as never NULL, make it do so where it doesn't, and measure. The gallery's baseline stays without keys: it is the worst case, which is the honest one | the 44 slowest −30% where keys are declared, and nothing slower |
+| C4 | **small general passes**, each measured on its own | a pair's masks computed below the windows (reversion B); a value computed twice, written once (macd C); a division's or a logarithm's check that reads its operand twice | each past the noise, or a finding |
+| C5 | **the documents' shapes** | findings, each with a proposal for the user: spec-15's realignment through unions and joins, and spec-16's every date computed when only the last is answered. Neither is a lowering pass | the proposals written and put to the user |
+| C6 | **the size guard for #TS** | the gallery's and documents' statements added to `//core:lean_sql_baseline_test`, shrink-only, so no later change grows them unnoticed. Today it measures none of them | holds every step above |
+
+## Done
+
+The program is closed when:
+- every statement in the burndown is at its target, or the reason it isn't is written here;
+- every step above is merged, or written here as a finding;
+- the final measurement is in, with the same runner, all 245 statements, best of 5, against
+  `baseline-main-aa95a5e1fd.tsv`, and its totals are written here.
+
+The runner (`sf_bench.py`) and the probe stay in this folder as tools run by hand. Nothing runs nightly: Snowflake time
+costs money and is noisy, and the size guard (C6) catches growth on every PR for free.
+
+## Findings
+
+**C1's first build (2026-12-13).** The pass was built as described above, except for quotients. The 27 gallery
+statements whose SQL changed went from 34.34 s to 33.85 s, and regression B didn't move (3.29 s to 3.31 s). The rewrite
+stops at the correlation's clamp `c / greatest_ignore_nulls(1.0, abs(c))`, a division it doesn't take apart, so the
+condition still carries the whole value and Snowflake writes it out again. The hand version takes it apart: the divisor
+is never zero or NULL, so the quotient is NULL only where `c` is. Next: quotients with such a divisor, the same
+condition kept once where a value reads it twice, and a common table expression as a source (reversion B isn't reached
+yet).

@@ -6,6 +6,10 @@ but by the user's word. The rulings it works under are the lean SQL design
 (`docs/designs/2026-12-12-ts-lean-sql.md`, signed off) and design A (`docs/designs/2026-12-12-ts-checks-once.md`,
 signed off); no step needs another.
 
+**Replaced from step 4 on (2026-12-13):** the program closes by `BURNDOWN.md`, measured statement by statement
+against hand-written versions, on the user's word that day. Steps 4 to 6 below are kept as written; their work is
+that page's C2 (design A's goal) and C6 (the size guard).
+
 ## The baseline (main at 0594371385, after #268)
 
 Snowflake's compile of every #TS statement the replay and the documents hold, by `EXPLAIN` (it compiles and runs
