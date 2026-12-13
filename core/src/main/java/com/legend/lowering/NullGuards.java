@@ -74,6 +74,39 @@ final class NullGuards {
         return quietBut(value, guarded) ? value : e;
     }
 
+    /**
+     * {@code q} with each guard a square root's check kept judged again ({@link #lean}), after the final passes: a
+     * guard is first judged where its CASE is written, while a square root in it still holds the lowering's check,
+     * which {@link NonNegative} leaves out only at the end where the root's operand is non-negative by construction.
+     * Such a guard ({@code CASE WHEN v IS NULL OR r IS NULL OR v = 0 THEN NULL ELSE r / v END}, v a volatility
+     * {@code sd * sqrt(perYear) * 100}: the rows form of sharpe_ratio's ramp, 2026-12-13) was kept, its divisor read
+     * three times, each written out in full on Snowflake; judged again it is {@code r / NULLIF(v, 0)}. Only a CASE
+     * whose guard reads a square root is judged again, never a canon of printed text (the audit of #277: a quiet cast
+     * is not NULL-strict on every database -- SQLite prints a Decimal by printf, '0.00' of a NULL), so this reaches no
+     * CASE {@link #lean} would not have judged but for the root's check.
+     */
+    static com.legend.sql.SqlQuery leanAll(com.legend.sql.SqlQuery q) {
+        return new com.legend.sql.SqlRewriter() {
+            @Override
+            protected SqlExpr expr(SqlExpr e) {
+                return e instanceof SqlExpr.Case c && c.reason() != SqlExpr.Reason.PRINT && c.whens().size() == 1
+                        && readsRoot(c.whens().get(0).condition()) ? lean(e) : e;
+            }
+        }.rewrite(q);
+    }
+
+    /** Whether {@code e} reads a square root, through its row's own operators, CASEs, casts and parentheses. */
+    private static boolean readsRoot(SqlExpr e) {
+        return switch (e) {
+            case SqlExpr.Call call -> call.fn() == SqlFn.SQRT || call.args().stream().anyMatch(NullGuards::readsRoot);
+            case SqlExpr.Case c -> c.whens().stream().anyMatch(w -> readsRoot(w.condition()) || readsRoot(w.then()))
+                    || c.otherwise() != null && readsRoot(c.otherwise());
+            case SqlExpr.Cast cast -> readsRoot(cast.value());
+            case SqlExpr.Group g -> readsRoot(g.inner());
+            default -> false;
+        };
+    }
+
     /** Whether {@code cond} is {@code g1 IS NULL OR d1 = 0 ...}: each {@code gi} added to {@code nulls}, each
      *  {@code di} to {@code zeros} with its zero literal. */
     private static boolean tests(SqlExpr cond, List<SqlExpr> nulls, java.util.Map<SqlExpr, SqlExpr> zeros) {

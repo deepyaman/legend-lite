@@ -40,15 +40,34 @@ measurement on its final commit.
 
 | # | step | what it changes | its target | PR | measured after |
 |---|---|---|---|---|---|
-| 1 | rows forms for `volatility` and `sharpe_ratio` | the library (each word's rows form, as its line form answers) | the island's Sharpe 7.7 s toward 1 s; spec-15, spec-16 down | | |
+| 1 | rows forms for `volatility` and `sharpe_ratio` | the library (each word's rows form, as its line form answers) | the island's Sharpe 7.7 s toward 1 s; spec-15, spec-16 down | #277 | the ramps only (below), and the lowering's `NullGuards.leanAll`. Measured on the final commit against main, every statement whose SQL changed, side by side, best of 5: the island's Sharpe 7.81 s to 4.55 s, ramp C 2.52 s to 0.99 s, ramp B 0.81 s to 0.35 s. No other statement's SQL changes (spec-15 and spec-16 among them), so none is slower |
 | 2 | the pairs trade | the words spec-13 and guide-13 read without a rows form, or that recompute one regression | spec-13 11.0 s and guide-13 5.5 s toward 2 s | | |
 | 3 | design A, A1 | the lowering: a checked value written once, read by name | the documents down; the gallery's raises down | | |
-| 4 | design A, A2 | the lowering: a passed key check establishes the key | the documents toward 28 s from today's 33 | | |
+| 4 | design A, A2 | the lowering: a passed key check establishes the key | the documents down by the prototype's share (32.5 s to 28.1 s at 98570429ad: 14%) from the baseline's 33.1 | | |
 | 5 | the gallery's tail | each statement over 1 s (22, 48 s in all), word by word, against a hand-written version where one exists (ramp C: 0.4 s) | each within 3 times its hand version, or the reason written here | | |
 | 6 | the written-out-size guard | `//core:lean_sql_baseline_test` measures the #TS statements' MIR, shrink-only | holds every step above | | |
 
 A step that measures no better than the noise (about 10% on one statement) is not merged; its finding is written
 here instead.
+
+## Findings
+
+**Step 1 (2026-12-13).** Rows forms of all eight overloads took the island's Sharpe from 7.6 s to 1.1 s, but made
+two kinds of statement slower, so only the ramps' four (Window(w, r), Window(all, r)) are kept:
+- a plain `sharpe_ratio` over a costly value (gallery sharpe A to C, over `excess_returns`): 1.2 s to 6 s;
+- several plain `volatility`s over one cheap line (documents guide-03): 0.46 s to 0.73 s.
+
+The cause, measured by cutting the statements by hand: the answer's filter (`WHERE value IS NOT NULL`) re-reads
+each value, and Snowflake writes a rows form's value out again with every window and the periods a year under it
+(guide-03 without the filter: the rows forms 0.27 s, the line forms 0.42 s; each value the filter reads adds 0.15
+s; a column computed for the filter or a common table expression does not stop it). The line forms' values come out
+of a join, which the filter reads cheaply. So the plain forms keep their line forms, and the answer's filter is the
+next lever for every rows form: a step for the user's word, not on this list.
+
+Step 1 also judges again, after the final passes, a guard whose test reads a square root (`NullGuards.leanAll`): it
+was judged while the root still held its check, which NonNegative leaves out only at the end. Only such a guard, never
+a canon of printed text (#277's audit: a cast is not NULL-strict on every database), so no other statement's SQL
+changes and no pin moves.
 
 ## Method
 

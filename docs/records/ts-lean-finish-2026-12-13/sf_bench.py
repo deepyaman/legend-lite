@@ -1,5 +1,6 @@
 """Time Snowflake's compile of each SQL file (EXPLAIN compiles and runs nothing), in a scratch schema holding the
-replay samples' gallery tables; then run each file once to compare answers. Prints no secret."""
+replay samples' gallery tables (TABLES=gallery), the documents' (TABLES=ddl:<file>) or the island's (TABLES=island, or islandall with its other tables,
+from ../ts-snowflake-lean-sql-2026-12-11/island_db.py). Prints no secret."""
 import sys, os, json, io, csv, time, uuid
 import snowflake.connector
 props = {}
@@ -25,7 +26,7 @@ try:
         for stmt in open(os.environ['TABLES'][4:]).read().split(';\n'):
             if stmt.strip().rstrip(';'): cur.execute(stmt.strip().rstrip(';'))
     elif os.environ.get('TABLES') == 'islandall':
-        sys.path.insert(0, os.path.dirname(__file__)); import island_db
+        sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'ts-snowflake-lean-sql-2026-12-11')); import island_db
         cur.execute('CREATE TABLE PRICES (SYMBOL VARCHAR(8), "DAY" DATE, CLOSE DOUBLE)')
         cur.executemany('INSERT INTO PRICES VALUES (%s,%s,%s)', island_db.rows_for_snowflake())
         cur.execute('CREATE TABLE SECTION (SYMBOL VARCHAR(8), "DAY" DATE, CLOSE DOUBLE)')
@@ -33,7 +34,7 @@ try:
         cur.execute("INSERT INTO INSTRUMENTS VALUES ('AAA','TECH'),('BBB','ENERGY')")
         cur.execute('CREATE TABLE TICKS (SYMBOL VARCHAR(8), "AT" TIMESTAMP, PRICE DOUBLE)')
     elif os.environ.get('TABLES') == 'island':
-        sys.path.insert(0, os.path.dirname(__file__)); import island_db
+        sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'ts-snowflake-lean-sql-2026-12-11')); import island_db
         cur.execute('CREATE TABLE PRICES (SYMBOL VARCHAR(8), "DAY" DATE, CLOSE DOUBLE)')
         cur.executemany('INSERT INTO PRICES VALUES (%s,%s,%s)', island_db.rows_for_snowflake())
     elif os.environ.get('TABLES') == 'gallery':
