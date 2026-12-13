@@ -112,10 +112,36 @@ costs money and is noisy, and the size guard (C6) catches growth on every PR for
 
 ## Findings
 
-**C1's first build (2026-12-13).** The pass was built as described above, except for quotients. The 27 gallery
-statements whose SQL changed went from 34.34 s to 33.85 s, and regression B didn't move (3.29 s to 3.31 s). The rewrite
-stops at the correlation's clamp `c / greatest_ignore_nulls(1.0, abs(c))`, a division it doesn't take apart, so the
-condition still carries the whole value and Snowflake writes it out again. The hand version takes it apart: the divisor
-is never zero or NULL, so the quotient is NULL only where `c` is. Next: quotients with such a divisor, the same
-condition kept once where a value reads it twice, and a common table expression as a source (reversion B isn't reached
-yet).
+**C1 (2026-12-13): the answer's not-null filter, on plain columns.** `lowering/NotNullColumns`. Measured on its
+final commit against main, every statement whose SQL changed, side by side, best of 5: the gallery's 51 went from
+30.23 s to 24.77 s (−18%), the documents' one (guide-06) 33 ms to 32 ms, the island's Sharpe unchanged (its SQL is
+the same). The answers are unchanged: the gallery's 216 statements compared row by row on DuckDB.
+- reversion B 4.84 s to 2.89 s (its hand version 2.9 s), regression B 3.24 s to 1.87 s, two_grids C −21%, beta B −21%,
+  correlation B −16%, excess D −14%, correlation A and vol_corr C −10%.
+- Slower: none past the noise at best of 9 (bonds C, first +5%, is −11%; pair B +2%), except a few statements of about
+  40 ms that are about 4 ms slower (index B, percent_change B from a date): the columns the pass reads keep a level the
+  final pruning would have merged away. Recorded, not hidden: they are below what the timer resolves well, and the
+  51 together are 18% faster.
+
+What the first build missed, each found by a measurement or a guard and each made a rule of the pass:
+1. **Take a quotient apart where its divisor is never zero**: the correlation's clamp `c / greatest(1.0, abs(c))`,
+   `NULLIF(x, 0)`, and a divisor an earlier condition of its CASE tested `= 0`. Without it the condition carried the
+   whole value (the first build: 27 statements 34.34 s to 33.85 s).
+2. **Read only plain columns and the value's own conditions.** Where an arm could not be taken apart, the first build
+   copied it into the filter; that grew two Cypher statements of the core set (the SQL size pins caught it) and costs
+   what it saves. Such a filter is now left as it is.
+3. **Take something apart, or leave it.** A value that is a column under its CASE saves nothing, and passing its columns
+   up kept a level the pruning would have merged (the island's Sharpe 4.3 s to 4.8 s). Now it is left as it is.
+4. **Take the value apart at the level that computes it, no deeper.** Followed into the windows its quotient reads,
+   reversion B saved nothing (5.0 s): each window column exposed from deeper is one more definition Snowflake writes
+   out. Stopped at the quotient's own column, 2.9 s.
+5. **Do not write a NULL test a comparison already makes.** `CASE WHEN se = 0 THEN FALSE ELSE b IS NOT NULL AND se IS
+   NOT NULL END` written `NOT se = 0 AND b IS NOT NULL` (exact: `se = 0` is NULL where se is, and a WHERE drops NULL).
+   With the test of `se` reversion B compiled in 4.9 s, without it 2.9 s: Snowflake's compile pays for a NOT NULL test
+   of a column computed deep down. It is the learning of this step most worth keeping: the same holds for any filter.
+
+**A wrong answer on main, found while testing C1 (2026-12-13), not this program's.** A filter written after a window
+is applied before it: `->extend(over(~dept, ~ID->ascending()), ~n:{p,w,r|$p->lag($r).ID})->filter(x|$x.q->isNotEmpty())`
+over the island's EMP table puts the filter in the window's own select, so the window sees only the rows the filter
+keeps (row 4's previous ID is NULL where Pure's order, the window then the filter, gives 3). Confirmed on main at
+bb47528755. Its own fix and PR, after this program's steps; the cause is not yet found.
