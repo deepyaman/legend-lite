@@ -8,7 +8,8 @@ signed off); no step needs another.
 
 **Replaced from step 4 on (2026-12-13):** the program closes by `BURNDOWN.md`, measured statement by statement
 against hand-written versions, on the user's word that day. Steps 4 to 6 below are kept as written; their work is
-that page's C2 (design A's goal) and C6 (the size guard).
+that page's C2 (design A's goal), its burndown table as a whole (step 5, the gallery's tail against hand versions),
+and C6 (the size guard).
 
 ## The baseline (main at 0594371385, after #268)
 
