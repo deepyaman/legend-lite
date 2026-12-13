@@ -125,6 +125,30 @@ decides who writes the action cache, never who reads. Only our CI writes, as tod
    focused targets of `AGENTS.md`'s tier 1.
 5. **After merging**, the next fork PR's run is timed against the 24.6-minute median above.
 
+## The proof's results (2026-12-13)
+1. **Read-only is enforced.** The throwaway workflow's runs 49125834351, 49126059360 and 49126263388, with the key as
+   the temporary secret: with `--remote_upload_local_results` forced on, BuildBuddy answered "the current account is
+   not authorized to write local results to the remote cache", and the write key then found no entry of the read-only
+   key's action (0 hits), where the control, the read-only key reading the write key's entry, found 1. The key read
+   `//:java` as the product job builds it: 110 of 121 actions from the cache, in 23 s. The remote downloader served
+   the key a file CI had fetched (legend-pure's archive, with no local fallback) and refused one it would have to
+   fetch ("FetchBlob requires CAS write permission to fetch missing content"); Bazel then downloads that file itself
+   (checked in a cloud session). So `cache_read` has the downloader, with the local fallback. The key the user then
+   pasted got BuildBuddy's same answer to an upload, checked before it was committed.
+3. **The PR's own CI:** its pull request.
+4. **A cold build in a cloud session** (4 cores; empty caches, a fresh output base, fetching apart from building):
+   `tools/cloud-distdir.sh //:java` then a build of `//:java`, then the same for `//core:core_tests_root` and
+   `//spec:corpus_one`.
+
+   | | without the key | with `cache_read` |
+   |---|---|---|
+   | the script, `//:java` | 29 s | 25 s |
+   | build `//:java` | 39 s, all 121 actions here | 6 s, 110 remote cache hits |
+   | the script, the two targets | 29 s, both upstream archives cloned and packed | 7 s, both from the downloader |
+   | build the two targets | 39 s, all 116 actions here | 6 s, 84 remote cache hits |
+
+   No call stalled, so `cache_read` keeps the `remote` config's timeout.
+
 ## Tier and landing
 Tier 2 (`.bazelrc`, `.github/`, `tools/`, the rules). One PR after proof 1:
 - the `cache_read` config in `.bazelrc`, with its comment on keys (lines 89 to 94: "a desk puts its own key there,

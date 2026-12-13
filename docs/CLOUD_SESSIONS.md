@@ -65,7 +65,10 @@ when it starts. An environment's setup script could also run `tools/cloud-distdi
 `docs/designs/2026-12-13-public-read-only-cache.md`). Bazel then reads BuildBuddy's cache, which only our CI writes,
 with the public read-only key, and builds here only what CI has not built from the same inputs; the remote downloader
 serves every pinned file CI has fetched, the GitHub archives above among them, so the script's seeding is left only
-what CI never fetched. PROOF_4_PLACEHOLDER
+what CI never fetched. Measured 2026-12-13 in a 4-core session, from empty caches and a fresh output base: the script
+and a build of `//:java`, then of `//core:core_tests_root` and `//spec:corpus_one`, took about 44 s with the key
+(110 and 84 remote cache hits; the archives from the downloader, nothing seeded) against about 136 s without it (every
+action run here; legend-engine and legend-pure cloned and packed).
 
 - **A test CI passed shows `(cached) PASSED` without running here**, when its inputs are the ones CI tested. To run
   it anyway, as to chase a flaky pass: `--nocache_test_results`. A failed result is never cached, so a failure always
