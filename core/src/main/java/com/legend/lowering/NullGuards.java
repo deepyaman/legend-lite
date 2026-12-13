@@ -74,6 +74,24 @@ final class NullGuards {
         return quietBut(value, guarded) ? value : e;
     }
 
+    /**
+     * {@code q} with each guard SQL already gives left out ({@link #lean}) once more, after the final passes: a guard is
+     * first judged where its CASE is written, while a square root in it still holds the lowering's check, which
+     * {@link NonNegative} leaves out only at the end where the root's operand is non-negative by construction. A
+     * guard whose divisor held such a root ({@code CASE WHEN v IS NULL OR r IS NULL OR v = 0 THEN NULL ELSE r / v
+     * END}, v a volatility {@code sd * sqrt(perYear) * 100}: the rows form of sharpe_ratio, 2026-12-13) was kept, its
+     * divisor read three times, each written out in full on Snowflake; here it is {@code r / NULLIF(v, 0)}. The rule
+     * is {@link #lean}'s, unchanged: only the checks it reads are fewer.
+     */
+    static com.legend.sql.SqlQuery leanAll(com.legend.sql.SqlQuery q) {
+        return new com.legend.sql.SqlRewriter() {
+            @Override
+            protected SqlExpr expr(SqlExpr e) {
+                return lean(e);
+            }
+        }.rewrite(q);
+    }
+
     /** Whether {@code cond} is {@code g1 IS NULL OR d1 = 0 ...}: each {@code gi} added to {@code nulls}, each
      *  {@code di} to {@code zeros} with its zero literal. */
     private static boolean tests(SqlExpr cond, List<SqlExpr> nulls, java.util.Map<SqlExpr, SqlExpr> zeros) {

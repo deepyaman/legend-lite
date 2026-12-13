@@ -201,6 +201,30 @@ class ScaleCostsDuckDbTest {
     }
 
     @Test
+    @DisplayName("a guard over a divisor holding a root of a non-negative column is left out once the root's check is")
+    void aGuardKeptForARootsCheckIsLeftOutWhenTheCheckIs() throws SQLException {
+        // y, the root of the band (1 to 7) plus 5, is its ratio's divisor: when the guard's CASE is written, the root
+        // still holds its check, which NonNegative leaves out only in the final passes, so the guard was kept, its
+        // divisor read three times (the rows form of sharpe_ratio's ramp, 2026-12-13); NullGuards.leanAll, after
+        // NonNegative, writes it age / NULLIF(y, 0), the root read once (x read by six columns stays a column below)
+        String query = AGED + "->extend(~x: r|" + BAND + ")"
+                + "->extend(~[s: r|$r.x->sqrt(), t: r|$r.x->sqrt() + 1, u: r|$r.x->sqrt() + 2, v: r|$r.x->sqrt() + 3,"
+                + " w: r|$r.x->sqrt() + 4, y: r|$r.x->sqrt() + 5])"
+                + "->extend(~q: r|if($r.y->isEmpty() || $r.age->isEmpty() || ($r.y->toOne() == 0), |[],"
+                + " |$r.age->toOne() / $r.y->toOne()))->select(~[ID, q])->sort(~ID->ascending())";
+        String rendered = renderQuery(query);
+        assertEquals(1, count(rendered, "sqrt("), rendered);
+        assertEquals(1, count(rendered, "nullif("), rendered);
+        assertEquals(0, count(rendered, "LG#"), rendered);
+        List<Integer> ages = List.of(30, 40, 25, 35, 30);
+        List<List<Double>> expected = new ArrayList<>();
+        for (int i = 0; i < BANDS.size(); i++) {
+            expected.add(List.of(ages.get(i) / (Math.sqrt(BANDS.get(i)) + 5)));
+        }
+        assertEquals(expected, doubles(query, 1));
+    }
+
+    @Test
     @DisplayName("a Float division by zero and a log of 0 raise, as legend-pure does; a guarded division writes no check")
     void aFloatDivisionByZeroAndALogOfZeroRaise() throws SQLException {
         // legend-pure raises for a zero divisor of every number and for a log at or below 0, in its own words, where

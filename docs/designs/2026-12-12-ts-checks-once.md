@@ -12,9 +12,9 @@ measured on Snowflake before and after, in the order of the lean SQL program's p
 ## The problem
 
 The review of the SQL's guards (2026-12-12, the user: "do a holistic review of all of these sql guards") measured
-what each check costs in the #TS words' Snowflake SQL, taken at #260's b76ff107fa (an open PR; the scripts are in
+what each check costs in the #TS words' Snowflake SQL, taken at #260's b76ff107fa (since merged; the scripts are in
 `docs/records/ts-guards-review-2026-12-12/`): the gallery's 215 statements (Gal), the documents' 29 (Doc) and the
-island's 443 captured statements (Isl). The product's own guards are small: a divisor's zero check, a root's sign
+island's 443 captured statements (Isl; the lean SQL design counts the island's statements as 442, taken a day before). The product's own guards are small: a divisor's zero check, a root's sign
 check, a date's range (the review's items B, C and D, separate PRs). The largest by far are the library's own checks,
 written as Pure's `fail`:
 
@@ -67,7 +67,7 @@ folded later checks to TRUE lost a refusal on DuckDB, which merged two levels an
 
 **A2. A passed key check establishes the key.** Once a select evaluates a check `CASE WHEN n > 1 THEN <raise> ELSE TRUE
 END` over `n = COUNT(*) OVER (PARTITION BY k)` on every row, the rows above it are unique on k: the statement raised
-otherwise. `KeyedCounts` already carries a declared key upward (through plain columns, filters, a join on the other
+otherwise. `KeyedCounts` already carries a declared key upward (through plain columns, a key narrowed by a `WHERE col = literal`, a join on the other
 side's whole key, a GROUP BY, a CTE) and folds a count over a key to 1; A2 lets a passed check be such a key, so a
 later word's count of the same line folds to 1, and its check reads the first check's value by name (A1) instead of
 counting again. Placement is unchanged: each check is where its word puts it (after the source's WHERE, before FILTER,
@@ -77,13 +77,13 @@ R8); only a later copy over the same rows reuses the first.
 
 | | gallery raises (215) | documents raises (29) | documents compile (EXPLAIN, best of 2) |
 |---|---|---|---|
-| today | 483 | 246 | 32.5 s |
+| at 98570429ad (the problem's table above was taken at b76ff107fa) | 483 | 246 | 32.5 s |
 | checks of a count a key made 1 decided (#271, merged: its check can never raise) | 482 | 97 | 31.2 s |
 | A2 | 376 | 81 | 29.6 s |
-| one check per line per statement (the stamp's target) | 249 | 62 | 28.1 s |
+| one check per line per statement (the first draft's target: each line's check written once, its stamp) | 249 | 62 | 28.1 s |
 
 Of the gallery's checks A2 leaves, 124 are copies of one check inside one select (a value's check repeated in its
-WHERE, or in each window reading it): A1's target, which brings A2 to about the stamp's 249. What neither reaches: two
+WHERE, or in each window reading it): A1's target, which brings A2 to about that target's 249. What neither reaches: two
 UNION ALL branches over one shared line (10 in all) and a chain of meetings (one).
 
 Why not a check statement of its own in the plan, ahead of the answer: a second statement is a second round trip and a
