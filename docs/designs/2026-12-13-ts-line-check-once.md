@@ -1,6 +1,7 @@
 # The #TS order check, once a line in the line's own filter; the correlation family's pairs read once (2026-12-13)
 
-Not yet signed off. Revised 2026-12-13: the refusal's engine-independence is withdrawn (below, "Where it refuses").
+**Signed off:** the user, 2026-12-13: "Yes, I sign off on C2". Revised the same day before the sign-off: the refusal's
+engine-independence is withdrawn (below, "Where it refuses").
 
 ## The problem
 
