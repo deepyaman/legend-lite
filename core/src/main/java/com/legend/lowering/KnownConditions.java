@@ -22,10 +22,10 @@ import java.util.Set;
  * <ol>
  *   <li>In a CASE arm's THEN, a {@code CASE WHEN c THEN x END} (no ELSE, or ELSE NULL) whose condition is that arm's
  *       own is {@code x}: the arm is taken only where its condition is TRUE, and the same expression of the same row
- *       is TRUE again. Only a condition of that row's own values, the same each time it is read ({@link #rowOnly}): no
- *       draw ({@code SqlFn.drawsAfresh}: two places of {@code random()} are two values; #278's audit, Q4), no window,
- *       aggregate or subquery. Only an expression of that row is read so -- never inside a window, an aggregate or a
- *       subquery, which read other rows.</li>
+ *       is TRUE again. Only a condition of that row's own values, the same each time it is read ({@link #rowOnly}: no
+ *       draw, {@code SqlFn.drawsAfresh}, two places of {@code random()} being two values, #278's audit, Q4), and only
+ *       where that row's own expressions read it -- never inside a window, an aggregate or a subquery, which read
+ *       other rows.</li>
  *   <li>In the condition of a CASE arm that raises nothing, a conjunct {@code x IS NOT NULL} beside a comparison of
  *       {@code x} whose other side raises nothing is left out, the comparison standing where the earlier of the two
  *       stood: where {@code x} is NULL the comparison is NULL, and a WHEN that is NULL is not taken, as one that is

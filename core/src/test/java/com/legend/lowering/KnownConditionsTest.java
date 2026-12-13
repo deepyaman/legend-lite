@@ -8,11 +8,16 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.legend.Compiler;
 import com.legend.compiler.element.ModelContext;
+import com.legend.compiler.spec.SpecCompiler;
+import com.legend.model.ImportScope;
+import com.legend.protocol.spec.LambdaFunction;
+import com.legend.protocol.spec.ValueSpecification;
 import com.legend.sql.SqlQuery;
 import com.legend.testbackend.TestBackend;
 import com.legend.testbackend.TestBackends;
 import com.legend.testcases.SqlIslandCases;
 import com.legend.testing.Lean;
+import com.legend.testing.Own;
 import java.sql.Connection;
 import java.sql.Statement;
 import java.util.List;
@@ -79,9 +84,13 @@ class KnownConditionsTest {
     void aConditionHoldingADrawIsNeverKnownAgain() throws Exception {
         for (TestBackend backend : TestBackends.inProcess()) {
             String type = backend.name();
-            ModelContext ctx = Compiler.compileModel(SqlIslandCases.model(backend.connectionBody()));
+            String model = SqlIslandCases.model(backend.connectionBody());
+            ModelContext ctx = Compiler.compileModel(model);
             String sql = render(ctx, backend, TWO_DRAWS);
             assertTrue(count(DRAW, sql) >= 2, type + ": two draws, each its own: " + sql);
+            try (Connection session = seeded(backend)) {
+                assertEquals(6, Lean.run(model, TWO_DRAWS, SqlIslandCases.RUNTIME, session).rows().size(), type);
+            }
         }
     }
 
@@ -104,13 +113,11 @@ class KnownConditionsTest {
     }
 
     private static String render(ModelContext ctx, TestBackend backend, String query) {
-        var parsed = com.legend.testing.Own.spec(query);
-        List<com.legend.protocol.spec.ValueSpecification> statements =
-                parsed instanceof com.legend.protocol.spec.LambdaFunction lf && lf.parameters().isEmpty()
-                        ? lf.body() : List.of(parsed);
-        var resolved = Compiler.resolveQuery(statements, new com.legend.model.ImportScope(List.of()), ctx);
-        SqlQuery q = Compiler.lowerResolved(resolved, new com.legend.compiler.spec.SpecCompiler(ctx),
-                SqlIslandCases.RUNTIME, null);
+        var parsed = Own.spec(query);
+        List<ValueSpecification> statements = parsed instanceof LambdaFunction lf && lf.parameters().isEmpty()
+                ? lf.body() : List.of(parsed);
+        var resolved = Compiler.resolveQuery(statements, new ImportScope(List.of()), ctx);
+        SqlQuery q = Compiler.lowerResolved(resolved, new SpecCompiler(ctx), SqlIslandCases.RUNTIME, null);
         return backend.dialect().render(q).toString();
     }
 }
