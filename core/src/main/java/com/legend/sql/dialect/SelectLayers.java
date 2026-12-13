@@ -39,8 +39,10 @@ import java.util.Set;
  *   <li>the chain is written again as those levels, each value a column of its level read by the levels above,
  *       its top the chain's top's columns in their order, under their names and types.</li>
  * </ul>
- * The answer is kept by construction: every level of the chain keeps its source's rows (no WHERE but the bottom's, no
- * GROUP BY, DISTINCT, ORDER BY, LIMIT, QUALIFY, aggregate or UNNEST), so a value is the same value at any level of it,
+ * The answer is kept by construction: every level of the chain keeps its source's rows (no WHERE but the bottom's and
+ * one that only checks -- each conjunct TRUE or a raise, which drops no row: the #TS library's check once a line, the
+ * plan's step C2 -- and no GROUP BY, DISTINCT, ORDER BY, LIMIT, QUALIFY, aggregate or UNNEST), so a value is the same
+ * value at any level of it,
  * a window over them the same window; a value that may raise ({@link SqlExpr#raisesNothing}: a calendar ramp's
  * interval) is a column of its level, read or not, computed on every row as before -- written into a reader's branch
  * too, it is evaluated there besides; every read is a qualified column of the level below (no star, no subquery).
@@ -146,7 +148,11 @@ final class SelectLayers extends SqlRewriter {
                 if (r.refused) {
                     return null;
                 }
-                checks.add(intern(c, defs, byExpr));
+                Def check = intern(c, defs, byExpr);
+                // the same check read at two levels is one check, written once
+                if (!checks.contains(check)) {
+                    checks.add(check);
+                }
             }
             Map<String, Def> mine = new LinkedHashMap<>();
             for (SqlSelect.Projection p : level.projections()) {
@@ -373,7 +379,8 @@ final class SelectLayers extends SqlRewriter {
         return n;
     }
 
-    /** Whether {@code s} is a level of a chain: it keeps its source's rows (a WHERE only where {@code bottom}), and
+    /** Whether {@code s} is a level of a chain: it keeps its source's rows (a WHERE only where {@code bottom}, or one
+     *  that only checks: {@link #checksOnly}), and
      *  every value of it is a named, qualified reading that raises nothing. */
     private static boolean keepsRows(SqlSelect s, boolean bottom) {
         if (s.projections().isEmpty() || s.distinct() || !s.groupBy().isEmpty() || s.having() != null

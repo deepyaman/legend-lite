@@ -23,8 +23,8 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * A VALUE'S NOT-NULL TEST READS ITS OWN INPUTS (the #TS lean SQL's burndown, step C1, 2026-12-13): a WHERE conjunct
- * {@code v IS NOT NULL} (or {@code NOT v IS NULL}) whose v a select below computes is replaced by v's own not-null
+ * A VALUE'S NOT-NULL TEST READS ITS OWN INPUTS (the #TS lean SQL's burndown, step C1, 2026-12-13): a WHERE or QUALIFY
+ * conjunct (a QUALIFY's since step C2, where the line's check made the answer's filter one) {@code v IS NOT NULL} (or {@code NOT v IS NULL}) whose v a select below computes is replaced by v's own not-null
  * condition, written over the plain columns v is computed from, each passed up by name to the select that tests it.
  * <ul>
  *   <li>Exact on every database. A CASE is NULL exactly where the arm it takes is, so {@code CASE WHEN c THEN a ELSE b

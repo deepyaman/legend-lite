@@ -2658,16 +2658,8 @@ function timeseries::rows::range<T,K,D,V,P,O,Q>(t: Relation<T>[1], key: ColSpec<
 }
 
 // A LINE OF ONE ROW A DATE, READ IN ORDER (the user, 2026-11-06, the time model's D8): x, refused while the query runs
-// where its key has several rows on a date (once). A line form that reads its line in order checks it so (a ramp's
-// first rows the ramp checks: helpers::ramped), a band each line it reads; a rows form checks its rows the same way,
-// right after it counts them (each rows_t filter). Once a line, in the line's own filter, not in each value (the
-// plan's step C2, docs/designs/2026-12-13-ts-line-check-once.md): a check in every value made Snowflake compile it
-// with every window that read the value (lead_lag 3.6 s to 1.8 s, the correlation family about -40%). Measured again
-// before the change (2026-12-13): the exponential nesting H2's planner showed for such a filter on 2026-11-06 is gone
-// (ts_island_test's heap peaks about 200 MB of 512). Right after the count, not after the form's windows: placed
-// after, an engine read a ramp's own filter first and skipped the check on the rows it dropped (two refusals lost on
-// DuckDB); and the lowering's chain of levels reads through such a filter (SelectLayers: a WHERE that only checks
-// keeps every row).
+// where its key has several rows on a date (once): a line form that reads its line in order, a band each line, a rows
+// form right after it counts its rows. Once a line, in its own filter (docs/designs/2026-12-13-ts-line-check-once.md).
 function timeseries::lines::untied<K,D>(x: Relation<(key:K, date:D, value:Number)>[1]): Relation<(key:K, date:D, value:Number)>[1]
 {
   $x->extend(over(~[key, date]), ~lo:{p,f,r|1}:y|$y->count())->filter(r|timeseries::lines::once($r.lo))->select(~[key, date, value])

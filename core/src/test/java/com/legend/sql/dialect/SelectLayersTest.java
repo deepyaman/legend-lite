@@ -178,6 +178,61 @@ class SelectLayersTest {
         }
     }
 
+    /** {@code CASE WHEN t.n > 100 THEN <raise> ELSE otherwise END}: the #TS library's check once a line, which never
+     *  fires over {@link #answer}'s rows. */
+    private static SqlExpr check(String table, SqlExpr otherwise) {
+        return new SqlExpr.Case(List.of(new SqlExpr.Case.When(SqlExpr.Call.of(SqlFn.GREATER, col(table, "n"),
+                new SqlExpr.IntLit(100)), SqlExpr.Call.of(SqlFn.ERROR, new SqlExpr.RaiseText(
+                        com.legend.sql.RaiseKind.DIVIDE_BY_ZERO, List.of())))), otherwise, SqlExpr.Reason.RAISE);
+    }
+
+    /** Three levels: a running count and mean of CLOSE; the mean's double, under a WHERE {@code where}; the mean again. */
+    private static SqlSelect checkedWords(SqlExpr where) {
+        SqlSelect l1 = level(PRICES, as(col("t0", "SYMBOL"), "SYMBOL"), as(col("t0", "DAY"), "DAY"),
+                as(col("t0", "CLOSE"), "CLOSE"), as(over("t0", new SqlAgg.Reducer(SqlAgg.Fn.COUNT,
+                        List.of(col("t0", "CLOSE")), false, List.of())), "n"), as(over("t0", avg(col("t0", "CLOSE"))), "a"));
+        SqlSelect l2 = level(below(l1, "t1"), as(col("t1", "SYMBOL"), "SYMBOL"), as(col("t1", "DAY"), "DAY"),
+                as(col("t1", "CLOSE"), "CLOSE"), as(SqlExpr.Call.of(SqlFn.TIMES, col("t1", "a"),
+                        new SqlExpr.IntLit(2)), "b")).withWhere(where);
+        return level(below(l2, "t2"), as(col("t2", "SYMBOL"), "SYMBOL"), as(col("t2", "DAY"), "DAY"),
+                as(col("t2", "b"), "b"), as(over("t2", avg(col("t2", "CLOSE"))), "c"));
+    }
+
+    @Test
+    void aWhereThatOnlyChecksIsReadThroughAndWrittenAgainAsAWhere() throws SQLException {
+        // the plan's step C2 (2026-12-13): a WHERE each of whose conjuncts is TRUE or a raise keeps every row, so the
+        // chain reads through it -- the two means are one window -- and the check is written again as a WHERE of the
+        // level its reads allow, never a column (an unread column an engine may skip), once
+        SqlQuery out = new SelectLayers(java.util.function.UnaryOperator.identity())
+                .rewriteRoot(checkedWords(check("t1", new SqlExpr.BoolLit(true))));
+        List<SqlSelect> levels = levels(out);
+        assertEquals(2, levels.size(), "the count and the mean at the first level, the check over them at the second");
+        assertTrue(levels.get(0).where() != null && levels.get(1).where() == null, "the check a WHERE of the second");
+        for (SqlSelect level : levels) {
+            for (SqlSelect.Projection p : level.projections()) {
+                assertTrue(!(p.expr() instanceof SqlExpr.Case), "no column is the check: " + p.outputName());
+            }
+        }
+        String sql = new DuckDb().render(out);
+        assertEquals(1, sql.split("AVG\\(", -1).length - 1, "one window: " + sql);
+        assertEquals(1, sql.split("> 100", -1).length - 1, "the check once: " + sql);
+        assertEquals(answer("SELECT SYMBOL, DAY, AVG(CLOSE) OVER (PARTITION BY SYMBOL ORDER BY DAY) * 2 AS b,"
+                + " AVG(CLOSE) OVER (PARTITION BY SYMBOL ORDER BY DAY) AS c FROM PRICES"), answer(sql));
+    }
+
+    @Test
+    void aWhereThatCanDropARowEndsTheChain() {
+        // a check whose ELSE is FALSE or NULL drops a row: a filter, whose rows are its level's own -- the chain stops
+        // there, so the mean above it reads the rows it kept, a window of its own, never the one below
+        for (SqlExpr otherwise : List.of(new SqlExpr.BoolLit(false), new SqlExpr.NullLit())) {
+            SqlQuery out = new SelectLayers(java.util.function.UnaryOperator.identity())
+                    .rewriteRoot(checkedWords(check("t1", otherwise)));
+            String sql = new DuckDb().render(out);
+            assertEquals(2, sql.split("AVG\\(", -1).length - 1, "ELSE " + otherwise + ", two windows: " + sql);
+            assertTrue(sql.indexOf("> 100") > sql.lastIndexOf("AVG("), "the filter under the mean above it: " + sql);
+        }
+    }
+
     /** {@code sql}'s rows over a small PRICES, sorted, each a line. */
     private static List<String> answer(String sql) throws SQLException {
         try (Connection c = DriverManager.getConnection("jdbc:duckdb:"); Statement s = c.createStatement()) {
