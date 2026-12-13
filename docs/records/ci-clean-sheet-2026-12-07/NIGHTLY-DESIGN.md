@@ -580,7 +580,7 @@ The heavy family is gone. What replaced it:
 - **Guards.** `shards_test` holds the extra map to every rule the PR map is held to, against its own lanes
   (`NightlyMap`). `heavy_groups_test` holds the new suites to exactly `//gates:heavy`.
 
-### 9.6 The cap raised to 150 (2026-12-09; the user: "Yeah let's make it 150")
+### 9.6 The cap raised to 150 (2026-12-09; the user: "Yeah let's make it 150"); the account's limit re-measured (2026-12-13)
 
 The confirming nights showed that the caps, not the account's limit, made the night wait:
 
