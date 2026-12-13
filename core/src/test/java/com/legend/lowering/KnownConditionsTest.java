@@ -40,7 +40,7 @@ class KnownConditionsTest {
             + " && ((100.0 / ($r.ID - 4.0)) > 0.0) && ($r.age->toOne() > 25), |1, |0))->select(~[ID, p])"
             + "->sort(~ID->ascending())";
 
-    /** The test, the comparison, then the division: H2 reads an AND's right side where its left is NULL. */
+    /** The test, the comparison, then the division: one database reads an AND's right side where its left is NULL. */
     private static final String RAISING_AFTER = EMP + "->extend(~p: r|if($r.age->isNotEmpty()"
             + " && ($r.age->toOne() > 25) && ((100.0 / ($r.ID - 4.0)) > 0.0), |1, |0))->select(~[ID, p])"
             + "->sort(~ID->ascending())";

@@ -101,7 +101,9 @@ class FixtureWriteCensusTest {
      *  the Arrow data path's P0, docs/ARROW_DATA_PATH_PLAN_2026_12_06.md section 3, rebased onto main 0f0a4a12c9,
      *  measured by the census's run on the rebased tree): the Arrow scorecard's generated relation, 1,000,000 rows
      *  from DuckDB's range(), which no model's data can say (ArrowScorecardTest, 1); the system census's total 949
-     *  with it (this file's 920 and SystemFixtureWriteCensusTest's 29), main's 948. */
+     *  with it (this file's 920 and SystemFixtureWriteCensusTest's 29), main's 948. 953 held (2026-12-13, PR #278,
+     *  the lean SQL's finishing plan, step 2): KnownConditionsTest's one INSERT, the island's EMP table on every
+     *  in-process database. */
     private static final int CEILING = 953;
 
     /** Each file's literal write sends (2026-11-11, B2c: the baseline as measured). */
@@ -163,7 +165,8 @@ class FixtureWriteCensusTest {
             Map.entry("core/src/test/java/com/legend/lowering/JoinTortureTest.java", 8),
             // 2026-12-13, PR #278's audit (KnownConditions' bounds, the lean SQL's finishing plan, step 2): the island's
             // EMP table on every in-process database (one INSERT, as ScaleCostsDuckDbTest's), where an answer turned
-            // into an error on one database only; no model's data says a division's zero in one row
+            // into an error on one database only; it reuses the island's JDBC table, as ScaleCostsDuckDbTest does
+            // (the note corrected after #278's third audit, 2026-12-13)
             Map.entry("core/src/test/java/com/legend/lowering/KnownConditionsTest.java", 1),
             Map.entry("core/src/test/java/com/legend/lowering/LowerRelationDuckDbTest.java", 20),
             Map.entry("core/src/test/java/com/legend/lowering/NullSemanticsTest.java", 2),
