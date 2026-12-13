@@ -539,11 +539,27 @@ public final class CypherToPure {
     }
 
     /** A list's or map's element's JSON text, {@code one} the value of {@code t} present: {@link #jsonText}; a
-     *  float divided by a zero literal ({@link NotANumber}) the database's own JSON of it, NaN or an infinity, which
-     *  no JSON number spells (DuckDB's writes {@code NaN}, {@code Infinity}; the study's §12.79). */
+     *  float that may not be finite ({@link NotANumber}) the same where it is finite, else the token no JSON number
+     *  spells, {@code NaN}, {@code Infinity} or {@code -Infinity}, as DuckDB's JSON writes and reads it (the study's
+     *  §12.79). A database whose JSON holds no such number refuses to read it: Postgres refuses the list, as it
+     *  refused the division before Pure's divide did (S60), where its own JSON would spell the float as the string
+     *  {@code 'NaN'}. */
     private static ValueSpecification elementText(ValueSpecification one, Tx t, String name, Pos pos) {
-        return t.detail() instanceof NotANumber ? call("toString", call("toVariant", one))
-                : jsonText(one, t.kind(), name, pos);
+        if (!(t.detail() instanceof NotANumber nan)) {
+            return jsonText(one, t.kind(), name, pos);
+        }
+        // (an infinity is equal to itself on every database; NaN is not tested: DuckDB and Postgres order it above
+        // every number and equal to itself, S60)
+        ValueSpecification token = call("if", call("equal", one, call("parseFloat", new CString("Infinity"))),
+                thunk(new CString("Infinity")), thunk(call("if", call("equal", one,
+                        call("parseFloat", new CString("-Infinity"))), thunk(new CString("-Infinity")),
+                        thunk(new CString("NaN")))));
+        if (nan.never()) {
+            return token;
+        }
+        ValueSpecification finite = call("equal", AppliedFunction.infixRun("minus", List.of(one, one)),
+                new CFloat(0.0));
+        return call("if", finite, thunk(jsonText(one, t.kind(), name, pos)), thunk(token));
     }
 
     /** A property value's JSON text, as the database spells it: a number's or a boolean's spelling (a whole float
@@ -10196,10 +10212,11 @@ public final class CypherToPure {
         };
     }
 
-    /** The mark of a float divided by a zero literal: NaN or an infinity in Neo4j. Inside a list or map it is the
-     *  Variant the database builds of it (the study's §12.79): DuckDB's JSON writes {@code NaN}, {@code Infinity},
-     *  {@code -Infinity}, which no JSON number spells; Postgres's division raises first (S60). */
-    private record NotANumber() implements com.legend.protocol.sql.InputDialect.TypeDetail {
+    /** The mark of a float that may not be finite, a quotient by what may be zero or a log: NaN or an infinity in
+     *  Neo4j. Inside a list or map it is written as the token no JSON number spells ({@link #elementText}; the
+     *  study's §12.79): {@code NaN}, {@code Infinity}, {@code -Infinity}, as DuckDB's JSON writes them; Postgres's
+     *  JSON refuses them (S60). {@code never}: it is never finite (a quotient by a zero literal). */
+    private record NotANumber(boolean never) implements com.legend.protocol.sql.InputDialect.TypeDetail {
     }
 
     /** The mark of a projected column whose value is a typed null constant (a property no class declares, a null the
@@ -10244,6 +10261,32 @@ public final class CypherToPure {
     }
 
     /** Whether an expression is a zero literal ({@code 0}, {@code 0.0}). */
+    /** Neo4j's float {@code x / 0}: Infinity or -Infinity by the signs of x and of the zero, NaN of a zero; a NaN
+     *  dividend is its own quotient (Java's division, the study's §12.79). The zero's sign is the database's: {@code
+     *  atan2(z, -1)} is -pi for -0.0 and pi for 0.0 ({@code divisor}; null for a zero literal, which is 0.0). NaN is
+     *  told apart first ({@code x - x = 0}, or an infinity), since DuckDB and Postgres order NaN above every number
+     *  (S60). The database's parse of the three spellings, as {@link #numberKey}'s. */
+    private static ValueSpecification byZero(ValueSpecification x, @com.legend.base.Nullable ValueSpecification divisor) {
+        ValueSpecification inf = call("parseFloat", new CString("Infinity"));
+        ValueSpecification negInf = call("parseFloat", new CString("-Infinity"));
+        ValueSpecification flipped = divisor == null ? null
+                : call("lessThan", call("atan2", divisor, new CFloat(-1.0)), new CFloat(0.0));
+        ValueSpecification above = flipped == null ? inf : call("if", flipped, thunk(negInf), thunk(inf));
+        ValueSpecification below = flipped == null ? negInf : call("if", flipped, thunk(inf), thunk(negInf));
+        ValueSpecification signed = call("if", call("greaterThan", x, new CFloat(0.0)), thunk(above),
+                thunk(call("if", call("lessThan", x, new CFloat(0.0)), thunk(below),
+                        thunk(call("parseFloat", new CString("NaN"))))));
+        ValueSpecification notNaN = call("or", call("equal", AppliedFunction.infixRun("minus", List.of(x, x)),
+                new CFloat(0.0)), call("or", call("equal", x, inf), call("equal", x, negInf)));
+        return call("if", notNaN, thunk(signed), thunk(x));
+    }
+
+    /** {@code v} as a Float: itself where it is one already. */
+    private static ValueSpecification asFloat(ValueSpecification v, Kind kind) {
+        return kind == Kind.FLOAT ? v : call("toFloat", v);
+    }
+
+    /** Whether {@code e} is a zero literal, an Integer or a Float. */
     private static boolean zeroLiteral(Expr e) {
         return e instanceof CypherAst.IntLit i && i.value() == 0 || e instanceof CypherAst.FloatLit f && f.value() == 0.0;
     }
@@ -10668,12 +10711,26 @@ public final class CypherToPure {
                     yield strict(Kind.INTEGER, List.of(l, r), v -> SqlToPure.integerQuotient(v.get(0),
                             v.get(1)));
                 }
-                Tx quotient = strict(Kind.FLOAT, List.of(l, r), v -> call("divide", v.get(0), v.get(1)));
-                if (zeroLiteral(b.right())) {
-                    // (NaN or an infinity in Neo4j: marked, so a list or map holding it refuses by name -- Postgres's
-                    // division raises, and its JSON holds neither)
+                // Neo4j divides floats as Java does: by zero, an infinity of the dividend's sign, NaN of a zero or a
+                // NaN. Pure's divide refuses a zero divisor (register: zero-divisor-and-log-domain), so the quotient by
+                // zero is written as Neo4j's value, and a division only where the divisor is not zero (S60)
+                boolean byLiteralZero = zeroLiteral(b.right());
+                boolean byLiteralNonZero = !byLiteralZero
+                        && (b.right() instanceof CypherAst.IntLit || b.right() instanceof CypherAst.FloatLit);
+                Tx quotient = strict(Kind.FLOAT, List.of(l, r), v -> {
+                    if (byLiteralNonZero) {
+                        return call("divide", v.get(0), v.get(1));
+                    }
+                    ValueSpecification byZero = byZero(asFloat(v.get(0), l.kind()),
+                            byLiteralZero ? null : asFloat(v.get(1), r.kind()));
+                    return byLiteralZero ? byZero : call("if", call("equal", asFloat(v.get(1), r.kind()),
+                            new CFloat(0.0)), thunk(byZero), thunk(call("divide", v.get(0), v.get(1))));
+                });
+                if (!byLiteralNonZero) {
+                    // (it may be NaN or an infinity: marked, so a list or map holding it writes the token DuckDB's
+                    // JSON writes, which Postgres's JSON holds no number for and refuses: elementText)
                     yield new Tx(quotient.vs(), quotient.kind(), quotient.nullable(), quotient.whenFalse(),
-                            new NotANumber());
+                            new NotANumber(byLiteralZero));
                 }
                 yield quotient;
             }
@@ -10699,7 +10756,7 @@ public final class CypherToPure {
                                 thunk(nan), thunk(rem)) : rem;
                     });
                     yield spelledZero ? new Tx(remainder.vs(), remainder.kind(), remainder.nullable(),
-                            remainder.whenFalse(), new NotANumber()) : remainder;
+                            remainder.whenFalse(), new NotANumber(true)) : remainder;
                 }
                 if (!(r.vs() instanceof CInteger ci && ci.value().longValue() != 0)) {
                     // (a literal divisor that is not zero lowers without the divide-by-zero guard)
@@ -11031,8 +11088,9 @@ public final class CypherToPure {
             case ABS -> scalar(numeric(c, arity(c, args, 1).get(0), null, java.util.Objects.requireNonNull(pure)));
             case SIGN -> scalar(numeric(c, arity(c, args, 1).get(0), Kind.INTEGER,
                     java.util.Objects.requireNonNull(pure)));
-            case SQRT, EXP, LOG, SIN, COS, TAN, ASIN, ACOS, ATAN -> scalar(numeric(c, arity(c, args, 1).get(0),
+            case SQRT, EXP, SIN, COS, TAN, ASIN, ACOS, ATAN -> scalar(numeric(c, arity(c, args, 1).get(0),
                     Kind.FLOAT, java.util.Objects.requireNonNull(pure)));
+            case LOG -> scalar(logOf(c, arity(c, args, 1).get(0)));
             case CEIL, FLOOR, ROUND -> scalar(rounding(c, arity(c, args, 1).get(0),
                     java.util.Objects.requireNonNull(pure)));
             case TO_LOWER, TO_UPPER, TRIM, LTRIM, RTRIM -> scalar(string(c, arity(c, args, 1),
@@ -11616,6 +11674,29 @@ public final class CypherToPure {
         return strict(result == null ? t.kind() : result, List.of(t), x -> call(fn, x.get(0)));
     }
 
+    /** Cypher's {@code log}: Neo4j's is Java's {@code Math.log}, -Infinity of 0 and NaN below 0 or of NaN, where
+     *  Pure's log refuses a value at or below 0 (register: zero-divisor-and-log-domain). So those answers are written
+     *  as Neo4j's, and Pure's log is taken only above 0 (S60). */
+    private static Tx logOf(CypherAst.Call c, Val v) {
+        Tx t = scalarArg(c, v, "Float or Integer");
+        if (t.kind() == Kind.NULL) {
+            return SqlToPure.nullOf(Kind.FLOAT);
+        }
+        if (!t.kind().numeric()) {
+            throw CypherErrors.invalid("Type mismatch: expected Float or Integer but was " + cypherType(t.kind()),
+                    c.pos());
+        }
+        Tx log = strict(Kind.FLOAT, List.of(t), x -> {
+            ValueSpecification f = asFloat(x.get(0), t.kind());
+            return call("if", call("greaterThan", f, new CFloat(0.0)), thunk(call("log", x.get(0))),
+                    thunk(call("if", call("equal", f, new CFloat(0.0)),
+                            thunk(call("parseFloat", new CString("-Infinity"))),
+                            thunk(call("parseFloat", new CString("NaN"))))));
+        });
+        // (it may be NaN or an infinity: marked as a quotient by zero is, for a list or map holding it)
+        return new Tx(log.vs(), log.kind(), log.nullable(), log.whenFalse(), new NotANumber(false));
+    }
+
     /** {@code ceil}, {@code floor}, {@code round}: a float, as Cypher's are (Pure's give an integer). Neo4j's round
      *  is Java's: half up, toward positive infinity ({@code round(-2.5)} is {@code -2.0}; Neo4j 2026.09.0), where the
      *  database's is half to even (DuckDB's, 2026-10-15): the floor of the value and a half. */
@@ -12059,11 +12140,15 @@ public final class CypherToPure {
                     + " not supported yet (the Variant spells it as text)", pos);
         }
         ValueSpecification v = SqlToPure.valueOf(t);
+        // a float that may not be finite: the Variant of its JSON token (elementText), which Postgres's JSON refuses
+        // where its toVariant would spell NaN as the string 'NaN' (S60)
+        java.util.function.Function<ValueSpecification, ValueSpecification> variant = t.detail() instanceof NotANumber
+                ? one -> call("fromJson", elementText(one, t, "a value", pos)) : one -> call("toVariant", one);
         if (!t.nullable()) {
-            return Tx.value(call("toVariant", v), Kind.JSON, false);
+            return Tx.value(variant.apply(v), Kind.JSON, false);
         }
         return Tx.value(call("if", call("isEmpty", v), thunk(SqlToPure.nullOf(Kind.JSON).vs()),
-                thunk(call("toVariant", call("toOne", v)))), Kind.JSON, true);
+                thunk(variant.apply(call("toOne", v)))), Kind.JSON, true);
     }
 
     /** The shape of a value the database holds as a Variant, where its spelling says it (the study's §12.43): a

@@ -42,7 +42,7 @@ duckdb	upstream	float.1e-7	VALUE String:0.0000001;
 duckdb	upstream	float.whole	VALUE String:6.0;
 duckdb	upstream	float.fromAnInteger	VALUE String:3.0;
 duckdb	upstream	float.overflow	VALUE String:∞;
-duckdb	upstream	float.zeroByZero	VALUE String:NaN;
+duckdb	upstream	float.zeroByZero	THREW DataError: Division by zero
 duckdb	upstream	float.negativeLiteral	VALUE String:-0.000000013421;
 duckdb	upstream	float.1e7	VALUE String:10000000.0;
 duckdb	upstream	float.1e-3	VALUE String:0.001;
@@ -102,7 +102,7 @@ duckdb	pure_v1	float.1e-7	VALUE String:0.0;
 duckdb	pure_v1	float.whole	VALUE String:6.0;
 duckdb	pure_v1	float.fromAnInteger	VALUE String:3.0;
 duckdb	pure_v1	float.overflow	VALUE String:Infinity;
-duckdb	pure_v1	float.zeroByZero	VALUE String:NaN;
+duckdb	pure_v1	float.zeroByZero	THREW DataError: Division by zero
 duckdb	pure_v1	float.negativeLiteral	VALUE String:0.0;
 duckdb	pure_v1	float.1e7	VALUE String:10000000.0;
 duckdb	pure_v1	float.1e-3	VALUE String:0.001;
@@ -162,7 +162,7 @@ h2	upstream	float.1e-7	VALUE String:0.0000001;
 h2	upstream	float.whole	VALUE String:6.0;
 h2	upstream	float.fromAnInteger	VALUE String:3.0;
 h2	upstream	float.overflow	VALUE String:∞;
-h2	upstream	float.zeroByZero	THREW DataError: Division by zero: "CAST(0.0 AS DOUBLE PRECISION)"; SQL statement:\nSELECT (CAST(0.0 AS DOUBLE PRECISION) / CAST(0.0 AS DOUBLE PRECISION)) AS "value" [22012-252]
+h2	upstream	float.zeroByZero	THREW DataError: Division by zero
 h2	upstream	float.negativeLiteral	VALUE String:-0.000000013421;
 h2	upstream	float.1e7	VALUE String:10000000.0;
 h2	upstream	float.1e-3	VALUE String:0.001;
@@ -222,7 +222,7 @@ h2	pure_v1	float.1e-7	VALUE String:0.0;
 h2	pure_v1	float.whole	VALUE String:6.0;
 h2	pure_v1	float.fromAnInteger	VALUE String:3.0;
 h2	pure_v1	float.overflow	VALUE String:Infinity;
-h2	pure_v1	float.zeroByZero	THREW DataError: Division by zero: "CAST(0.0 AS DOUBLE PRECISION)"; SQL statement:\nSELECT CASE WHEN ABS((CAST(0.0 AS DOUBLE PRECISION) / CAST(0.0 AS DOUBLE PRECISION))) > 1.7976931348623157E308 THEN CAST((CAST(0.0 AS DOUBLE PRECISION) / CAST(0.0 AS DOUBLE PRECISION)) AS VARCHAR) ELSE REPLACE(rtrim(REPLACE(REPLACE(CAST(CAST((CAST(0.0 AS DOUBLE PRECISION) / CAST(0.0 AS DOUBLE PRECISION)) AS DECIMAL(1000, 6)) AS VARCHAR), '-0.000000', '0.000000'), '.000000', '.#'), '0'), '#', '0') END AS "value" [22012-252]
+h2	pure_v1	float.zeroByZero	THREW DataError: Division by zero
 h2	pure_v1	float.negativeLiteral	VALUE String:0.0;
 h2	pure_v1	float.1e7	VALUE String:10000000.0;
 h2	pure_v1	float.1e-3	VALUE String:0.001;
@@ -282,7 +282,7 @@ sqlite	upstream	float.1e-7	VALUE String:0.0000001;
 sqlite	upstream	float.whole	VALUE String:6.0;
 sqlite	upstream	float.fromAnInteger	VALUE String:3.0;
 sqlite	upstream	float.overflow	VALUE String:∞;
-sqlite	upstream	float.zeroByZero	THREW IllegalStateException: a value's toString prints one value; the answer is empty
+sqlite	upstream	float.zeroByZero	THREW DataError: Division by zero
 sqlite	upstream	float.negativeLiteral	VALUE String:-0.000000013421;
 sqlite	upstream	float.1e7	VALUE String:10000000.0;
 sqlite	upstream	float.1e-3	VALUE String:0.001;
@@ -342,7 +342,7 @@ sqlite	pure_v1	float.1e-7	VALUE String:0.0;
 sqlite	pure_v1	float.whole	VALUE String:6.0;
 sqlite	pure_v1	float.fromAnInteger	VALUE String:3.0;
 sqlite	pure_v1	float.overflow	VALUE String:Infinity;
-sqlite	pure_v1	float.zeroByZero	VALUE String:0.0;
+sqlite	pure_v1	float.zeroByZero	THREW DataError: Division by zero
 sqlite	pure_v1	float.negativeLiteral	VALUE String:0.0;
 sqlite	pure_v1	float.1e7	VALUE String:10000000.0;
 sqlite	pure_v1	float.1e-3	VALUE String:0.001;

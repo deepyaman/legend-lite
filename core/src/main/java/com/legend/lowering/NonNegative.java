@@ -43,6 +43,50 @@ final class NonNegative {
         };
     }
 
+    /**
+     * {@code q} with each square root's check left out where its operand is a column read whose definition below --
+     * the subselect's or the common table expression's projection of that name, followed through the columns passed
+     * on by name and through stars -- is non-negative by construction ({@link #of}): a volatility's periods a year,
+     * a CASE of positive literals one level down, read by name (the review of the SQL's guards, 2026-12-12, the user's
+     * "do B and C": 20 of the gallery's 26 root checks read such a column). The check is the lowering's own
+     * ({@code Scalars}: {@code CASE WHEN CAST(x AS DOUBLE) < 0 THEN <SQRT_OF_NEGATIVE> ELSE sqrt(x) END}); its ELSE is
+     * kept. A name that two sources (or two common table expressions) share is left alone.
+     */
+    static com.legend.sql.SqlQuery uncheckedRoots(com.legend.sql.SqlQuery q) {
+        Definitions defs = Definitions.of(q);
+        if (defs.isEmpty()) {
+            return q;
+        }
+        return new com.legend.sql.SqlRewriter() {
+            @Override
+            protected SqlExpr expr(SqlExpr e) {
+                if (rootChecked(e) instanceof SqlExpr.Column col && defs.of(col) instanceof SqlExpr def && of(def)) {
+                    return java.util.Objects.requireNonNull(((SqlExpr.Case) e).otherwise());
+                }
+                return e;
+            }
+        }.rewrite(q);
+    }
+
+    /** The x of the lowering's square-root check {@code CASE WHEN CAST(x AS DOUBLE) < 0 THEN <SQRT_OF_NEGATIVE x>
+     *  ELSE sqrt(x) END}, or null for any other expression. */
+    private static @com.legend.base.Nullable SqlExpr rootChecked(SqlExpr e) {
+        if (!(e instanceof SqlExpr.Case c) || c.whens().size() != 1 || c.otherwise() == null
+                || !(c.otherwise() instanceof SqlExpr.Call root) || root.fn() != SqlFn.SQRT || root.args().size() != 1) {
+            return null;
+        }
+        SqlExpr.Case.When w = c.whens().get(0);
+        SqlExpr x = root.args().get(0);
+        boolean raisesItsRoot = w.then() instanceof SqlExpr.Call raise && raise.args().size() == 1
+                && raise.args().get(0) instanceof SqlExpr.RaiseText text
+                && text.kind() == com.legend.sql.RaiseKind.SQRT_OF_NEGATIVE;
+        boolean testsIt = w.condition() instanceof SqlExpr.Call less && less.fn() == SqlFn.LESS
+                && less.args().size() == 2 && zero(less.args().get(1))
+                && (less.args().get(0).equals(x)
+                        || less.args().get(0) instanceof SqlExpr.Cast cast && cast.value().equals(x));
+        return raisesItsRoot && testsIt ? x : null;
+    }
+
     /** {@code CASE WHEN x < 0 THEN <non-negative> ELSE x END}: x where it is not negative (or NULL), else the arm. */
     private static boolean clamp(SqlExpr.Case c) {
         if (c.whens().size() != 1 || c.otherwise() == null) {

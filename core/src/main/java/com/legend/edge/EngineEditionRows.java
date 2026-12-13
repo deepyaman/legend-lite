@@ -76,10 +76,12 @@ public final class EngineEditionRows implements EditionRows {
         // the functions legend-engine's SQL writes no check for inside a store query (its census class A,
         // docs/records/pure-v1-engine-census-2026-11-17.md; L4, 2026-12-02: the door's table's checks until then): a zero divisor, a negative
         // square root, an inverse sine or cosine outside [-1, 1], a shift out of range, a zero step, a list's slice of
-        // inverted bounds -- the database's own answer, the operation alone
+        // inverted bounds, a log at or below 0 -- the database's own answer, the operation alone
         pairs(m, Pure.AT_MATH_REM, Pure.AT_LEGEND_LITE_REM_AS_THE_DATABASE);
         pairs(m, Pure.AT_LEGEND_LITE_QUOTIENT, Pure.AT_LEGEND_LITE_QUOTIENT_AS_THE_DATABASE);
         pairs(m, Pure.AT_MATH_SQRT, Pure.AT_LEGEND_LITE_SQRT_AS_THE_DATABASE);
+        // a log at or below 0 (the audit of #268, 2026-12-12: legend-engine's SQL is the bare ln)
+        pairs(m, Pure.AT_MATH_LOG, Pure.AT_LEGEND_LITE_LOG_AS_THE_DATABASE);
         pairs(m, Pure.AT_MATH_ASIN, Pure.AT_LEGEND_LITE_ASIN_AS_THE_DATABASE);
         pairs(m, Pure.AT_MATH_ACOS, Pure.AT_LEGEND_LITE_ACOS_AS_THE_DATABASE);
         pairs(m, Pure.AT_MATH_BIT_SHIFT_LEFT, Pure.AT_LEGEND_LITE_BIT_SHIFT_LEFT_AS_THE_DATABASE);

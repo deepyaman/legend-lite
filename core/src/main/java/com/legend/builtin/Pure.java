@@ -792,6 +792,9 @@ public final class Pure {
         public static final String QUOTIENT_AS_THE_DATABASE = PKG + "quotientAsTheDatabase";
         /** L4: legend-engine's {@code sqrt}: the database's own answer for a negative number inside a store query, Pure's raise outside one. */
         public static final String SQRT_AS_THE_DATABASE = PKG + "sqrtAsTheDatabase";
+        /** legend-engine's {@code log}: the database's own answer at or below 0 inside a store query, Pure's raise
+         *  outside one (the audit of #268, 2026-12-12: legend-engine's SQL is the bare {@code ln}, census class A). */
+        public static final String LOG_AS_THE_DATABASE = PKG + "logAsTheDatabase";
         /** L4: legend-engine's {@code asin}: the database's own answer outside the domain inside a store query. */
         public static final String ASIN_AS_THE_DATABASE = PKG + "asinAsTheDatabase";
         /** L4: legend-engine's {@code acos}: the database's own answer outside the domain inside a store query. */
@@ -888,6 +891,7 @@ public final class Pure {
             Lite.REM_AS_THE_DATABASE,
             Lite.QUOTIENT_AS_THE_DATABASE,
             Lite.SQRT_AS_THE_DATABASE,
+            Lite.LOG_AS_THE_DATABASE,
             Lite.ASIN_AS_THE_DATABASE,
             Lite.ACOS_AS_THE_DATABASE,
             Lite.BIT_SHIFT_LEFT_AS_THE_DATABASE,
@@ -970,6 +974,7 @@ public final class Pure {
         own.add(Lite.REM_AS_THE_DATABASE);
         own.add(Lite.QUOTIENT_AS_THE_DATABASE);
         own.add(Lite.SQRT_AS_THE_DATABASE);
+        own.add(Lite.LOG_AS_THE_DATABASE);
         own.add(Lite.ASIN_AS_THE_DATABASE);
         own.add(Lite.ACOS_AS_THE_DATABASE);
         own.add(Lite.BIT_SHIFT_LEFT_AS_THE_DATABASE);
@@ -1420,6 +1425,7 @@ public final class Pure {
     public static final NativeFunctionDefinition REM_AS_THE_DATABASE__NUMBER_1__NUMBER_1 = signature("native function meta::legend::lite::remAsTheDatabase(dividend:meta::pure::metamodel::type::Number[1], divisor:meta::pure::metamodel::type::Number[1]):meta::pure::metamodel::type::Number[1];");
     public static final NativeFunctionDefinition QUOTIENT_AS_THE_DATABASE__INTEGER_1__INTEGER_1 = signature("native function meta::legend::lite::quotientAsTheDatabase(dividend:meta::pure::metamodel::type::Integer[1], divisor:meta::pure::metamodel::type::Integer[1]):meta::pure::metamodel::type::Integer[1];");
     public static final NativeFunctionDefinition SQRT_AS_THE_DATABASE__NUMBER_1 = signature("native function meta::legend::lite::sqrtAsTheDatabase(number:meta::pure::metamodel::type::Number[1]):meta::pure::metamodel::type::Float[1];");
+    public static final NativeFunctionDefinition LOG_AS_THE_DATABASE__NUMBER_1 = signature("native function meta::legend::lite::logAsTheDatabase(value:meta::pure::metamodel::type::Number[1]):meta::pure::metamodel::type::Float[1];");
     public static final NativeFunctionDefinition ASIN_AS_THE_DATABASE__NUMBER_1 = signature("native function meta::legend::lite::asinAsTheDatabase(number:meta::pure::metamodel::type::Number[1]):meta::pure::metamodel::type::Float[1];");
     public static final NativeFunctionDefinition ACOS_AS_THE_DATABASE__NUMBER_1 = signature("native function meta::legend::lite::acosAsTheDatabase(number:meta::pure::metamodel::type::Number[1]):meta::pure::metamodel::type::Float[1];");
     public static final NativeFunctionDefinition BIT_SHIFT_LEFT_AS_THE_DATABASE__INTEGER_1__INTEGER_1 = signature("native function meta::legend::lite::bitShiftLeftAsTheDatabase(arg:meta::pure::metamodel::type::Integer[1], n:meta::pure::metamodel::type::Integer[1]):meta::pure::metamodel::type::Integer[1];");
@@ -1504,6 +1510,7 @@ public final class Pure {
                 REM_AS_THE_DATABASE__NUMBER_1__NUMBER_1,
                 QUOTIENT_AS_THE_DATABASE__INTEGER_1__INTEGER_1,
                 SQRT_AS_THE_DATABASE__NUMBER_1,
+                LOG_AS_THE_DATABASE__NUMBER_1,
                 ASIN_AS_THE_DATABASE__NUMBER_1,
                 ACOS_AS_THE_DATABASE__NUMBER_1,
                 BIT_SHIFT_LEFT_AS_THE_DATABASE__INTEGER_1__INTEGER_1,
@@ -3241,6 +3248,7 @@ public final class Pure {
     public static final List<com.legend.model.FunctionId> AT_LEGEND_LITE_LESS_THAN_EQUAL_AS_WRITTEN = com.legend.model.FunctionId.ofAll(LESS_THAN_EQUAL_AS_WRITTEN__ANY_0_1__ANY_0_1);
     public static final List<com.legend.model.FunctionId> AT_LEGEND_LITE_LINK = com.legend.model.FunctionId.ofAll(LINK__RELATION_1__CLASS_1__COL_SPEC_1__COL_SPEC_1);
     public static final List<com.legend.model.FunctionId> AT_LEGEND_LITE_LOCAL_IN = com.legend.model.FunctionId.ofAll(LOCAL_IN__DATE_1__STRING_1);
+    public static final List<com.legend.model.FunctionId> AT_LEGEND_LITE_LOG_AS_THE_DATABASE = com.legend.model.FunctionId.ofAll(LOG_AS_THE_DATABASE__NUMBER_1);
     public static final List<com.legend.model.FunctionId> AT_LEGEND_LITE_MAKE_STRING_WRITING_EMPTY = com.legend.model.FunctionId.ofAll(MAKE_STRING_WRITING_EMPTY__ANY_MANY__STRING_1, MAKE_STRING_WRITING_EMPTY__ANY_MANY__STRING_1__STRING_1, MAKE_STRING_WRITING_EMPTY__ANY_MANY__STRING_1__STRING_1__STRING_1__STRING_1);
     public static final List<com.legend.model.FunctionId> AT_LEGEND_LITE_MAX_BY = com.legend.model.FunctionId.ofAll(LITE_MAX_BY__ROW_MAPPER_MANY);
     public static final List<com.legend.model.FunctionId> AT_LEGEND_LITE_MAX_KEEPING_TIES = com.legend.model.FunctionId.ofAll(MAX_KEEPING_TIES__T_MANY, MAX_KEEPING_TIES__T_1_MANY, MAX_KEEPING_TIES__T_1__T_1, MAX_KEEPING_TIES__T_1_MANY__FUNCTION_1);

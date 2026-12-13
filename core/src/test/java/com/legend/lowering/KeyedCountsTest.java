@@ -60,6 +60,54 @@ class KeyedCountsTest {
     }
 
     @Test
+    void aCheckOfACountTheKeyMadeOneIsDecided() {
+        // the library's check reads its count by name one level up, CASE WHEN t6.c1 > 1 THEN <raise> ELSE TRUE END:
+        // once the count below is the literal 1 the check can never raise, and it is TRUE (deadChecks; of the
+        // documents' 246 library checks, 149 were such, 2026-12-12)
+        SqlExpr raise = SqlExpr.Call.of(SqlFn.ERROR, new SqlExpr.RaiseText(com.legend.sql.RaiseKind.DIVIDE_BY_ZERO,
+                List.of()));
+        java.util.function.Function<SqlSelect, SqlSelect> checked = inner -> {
+            SqlExpr check = new SqlExpr.Case(List.of(new SqlExpr.Case.When(SqlExpr.Call.of(SqlFn.GREATER,
+                    col("t6", "c1"), new SqlExpr.IntLit(1)), raise)), new SqlExpr.BoolLit(true),
+                    SqlExpr.Reason.OPERATOR);
+            return select(new SqlSource.Subselect(inner, "t6", null), null, col("t6", "c0"), check);
+        };
+        SqlSelect keyed = (SqlSelect) KeyedCounts.fold(checked.apply(select(prices("t0"), null, col("t0", "date"),
+                count(col("t0", "symbol"), col("t0", "date")))), KEYS);
+        assertEquals(new SqlExpr.BoolLit(true), keyed.projections().get(1).expr());
+        // a count no key makes one keeps its check
+        SqlSelect unkeyed = (SqlSelect) KeyedCounts.fold(checked.apply(select(prices("t0"), null,
+                col("t0", "date"), count(col("t0", "date")))), KEYS);
+        assertEquals(true, unkeyed.projections().get(1).expr() instanceof SqlExpr.Case, unkeyed.toString());
+        // the check of two lines meeting, both counts present and above 1: FALSE where one of them is 1
+        SqlExpr meet = SqlExpr.Call.of(SqlFn.AND, SqlExpr.Call.of(SqlFn.AND, SqlExpr.Call.of(SqlFn.IS_NOT_NULL,
+                col("t6", "c1")), SqlExpr.Call.of(SqlFn.IS_NOT_NULL, col("t6", "c0"))), SqlExpr.Call.of(SqlFn.AND,
+                SqlExpr.Call.of(SqlFn.GREATER, col("t6", "c1"), new SqlExpr.IntLit(1)),
+                SqlExpr.Call.of(SqlFn.GREATER, col("t6", "c0"), new SqlExpr.IntLit(1))));
+        SqlSelect inner = select(prices("t0"), null, col("t0", "date"), count(col("t0", "symbol"), col("t0", "date")));
+        SqlSelect meeting = (SqlSelect) KeyedCounts.fold(select(new SqlSource.Subselect(inner, "t6", null), null,
+                col("t6", "c0"), new SqlExpr.Case(List.of(new SqlExpr.Case.When(meet, raise)), new SqlExpr.BoolLit(true),
+                        SqlExpr.Reason.OPERATOR)), KEYS);
+        assertEquals(new SqlExpr.BoolLit(true), meeting.projections().get(1).expr());
+        // a column defined as 1 below, read through the NULL side of an outer join, is NULL on an unmatched row: a
+        // WHEN it would make TRUE stays (TRUE would take the arm where NULL did not; the audit of #271), one it makes
+        // FALSE is dropped (FALSE is not taken, as NULL is not)
+        SqlSelect constant = select(prices("t1"), null, col("t1", "symbol"), new SqlExpr.IntLit(1));
+        SqlSource joined = new SqlSource.Join(new SqlSource.Subselect(inner, "t6", null),
+                new SqlSource.Subselect(constant, "r", null), SqlSource.Join.Kind.LEFT,
+                SqlExpr.Call.of(SqlFn.EQUAL, col("t6", "c0"), col("r", "c0")));
+        SqlExpr matched = new SqlExpr.Case(List.of(new SqlExpr.Case.When(SqlExpr.Call.of(SqlFn.GREATER_EQUAL,
+                col("r", "c1"), new SqlExpr.IntLit(1)), new SqlExpr.BoolLit(true))), new SqlExpr.BoolLit(false),
+                SqlExpr.Reason.OPERATOR);
+        SqlExpr padCheck = new SqlExpr.Case(List.of(new SqlExpr.Case.When(SqlExpr.Call.of(SqlFn.GREATER,
+                col("r", "c1"), new SqlExpr.IntLit(1)), raise)), new SqlExpr.BoolLit(true), SqlExpr.Reason.OPERATOR);
+        SqlSelect padded = (SqlSelect) KeyedCounts.fold(select(joined, null, col("t6", "c1"), matched, padCheck),
+                KEYS);
+        assertEquals(matched, padded.projections().get(1).expr(), padded.toString());
+        assertEquals(new SqlExpr.BoolLit(true), padded.projections().get(2).expr(), padded.toString());
+    }
+
+    @Test
     void aCountOverTheWholeKeyIsOne() {
         assertEquals(true, folded(select(prices("t0"), null, col("t0", "date"),
                 count(col("t0", "symbol"), col("t0", "date")))));
