@@ -40,7 +40,7 @@ measurement on its final commit.
 
 | # | step | what it changes | its target | PR | measured after |
 |---|---|---|---|---|---|
-| 1 | rows forms for `volatility` and `sharpe_ratio` | the library (each word's rows form, as its line form answers) | the island's Sharpe 7.7 s toward 1 s; spec-15, spec-16 down | step 1's PR | the ramps only (below): the island's Sharpe 8.56 s to 4.94 s, ramp C 2.74 s to 1.05 s, ramp B 0.93 s to 0.35 s; no statement slower |
+| 1 | rows forms for `volatility` and `sharpe_ratio` | the library (each word's rows form, as its line form answers) | the island's Sharpe 7.7 s toward 1 s; spec-15, spec-16 down | #277 | the ramps only (below), and the lowering's `NullGuards.leanAll`. Measured on the final commit against main, every statement whose SQL changed, side by side, best of 5: the island's Sharpe 7.81 s to 4.55 s, ramp C 2.52 s to 0.99 s, ramp B 0.81 s to 0.35 s. No other statement's SQL changes (spec-15 and spec-16 among them), so none is slower |
 | 2 | the pairs trade | the words spec-13 and guide-13 read without a rows form, or that recompute one regression | spec-13 11.0 s and guide-13 5.5 s toward 2 s | | |
 | 3 | design A, A1 | the lowering: a checked value written once, read by name | the documents down; the gallery's raises down | | |
 | 4 | design A, A2 | the lowering: a passed key check establishes the key | the documents down by the prototype's share (32.5 s to 28.1 s at 98570429ad: 14%) from the baseline's 33.1 | | |
@@ -64,9 +64,10 @@ s; a column computed for the filter or a common table expression does not stop i
 of a join, which the filter reads cheaply. So the plain forms keep their line forms, and the answer's filter is the
 next lever for every rows form: a step for the user's word, not on this list.
 
-Step 1 also runs NullGuards' rule once more after the final passes (`NullGuards.leanAll`): a guard judged while a
-square root still held its check, which NonNegative leaves out only at the end, is left out then. Product SQL
-shrinks with it on every database (21 pins of the lean SQL baseline and the cast-case census, none up).
+Step 1 also judges again, after the final passes, a guard whose test reads a square root (`NullGuards.leanAll`): it
+was judged while the root still held its check, which NonNegative leaves out only at the end. Only such a guard, never
+a canon of printed text (#277's audit: a cast is not NULL-strict on every database), so no other statement's SQL
+changes and no pin moves.
 
 ## Method
 

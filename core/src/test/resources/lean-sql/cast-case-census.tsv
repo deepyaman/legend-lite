@@ -7,7 +7,7 @@ BigQuery	dialect	35	63
 BigQuery	judge	60	0
 BigQuery	judge_nanos	0	0
 BigQuery	operator	229	70
-BigQuery	print	192	146
+BigQuery	print	192	187
 BigQuery	raise	0	74
 BigQuery	slot	0	0
 BigQuery	user	114	3
@@ -19,7 +19,7 @@ ClickHouse	dialect	219	22
 ClickHouse	judge	60	0
 ClickHouse	judge_nanos	0	0
 ClickHouse	operator	229	70
-ClickHouse	print	192	146
+ClickHouse	print	192	187
 ClickHouse	raise	0	73
 ClickHouse	slot	0	0
 ClickHouse	user	115	3
@@ -31,7 +31,7 @@ Databricks	dialect	210	0
 Databricks	judge	60	0
 Databricks	judge_nanos	0	0
 Databricks	operator	229	70
-Databricks	print	144	146
+Databricks	print	144	187
 Databricks	raise	0	73
 Databricks	slot	0	0
 Databricks	user	115	3
@@ -43,7 +43,7 @@ DuckDB	dialect	5	0
 DuckDB	judge	60	0
 DuckDB	judge_nanos	0	0
 DuckDB	operator	229	70
-DuckDB	print	144	146
+DuckDB	print	144	187
 DuckDB	raise	0	73
 DuckDB	slot	0	0
 DuckDB	user	115	3
@@ -55,7 +55,7 @@ H2	dialect	114	210
 H2	judge	60	0
 H2	judge_nanos	0	0
 H2	operator	229	70
-H2	print	144	146
+H2	print	144	187
 H2	raise	0	74
 H2	slot	0	0
 H2	user	114	3
@@ -67,7 +67,7 @@ MariaDB	dialect	30	63
 MariaDB	judge	60	0
 MariaDB	judge_nanos	0	0
 MariaDB	operator	229	70
-MariaDB	print	144	146
+MariaDB	print	144	187
 MariaDB	raise	0	74
 MariaDB	slot	0	0
 MariaDB	user	114	3
@@ -79,7 +79,7 @@ MySQL	dialect	30	63
 MySQL	judge	60	0
 MySQL	judge_nanos	0	0
 MySQL	operator	229	70
-MySQL	print	144	146
+MySQL	print	144	187
 MySQL	raise	0	74
 MySQL	slot	0	0
 MySQL	user	114	3
@@ -91,7 +91,7 @@ Postgres	dialect	263	63
 Postgres	judge	60	0
 Postgres	judge_nanos	0	0
 Postgres	operator	229	70
-Postgres	print	144	146
+Postgres	print	144	187
 Postgres	raise	0	74
 Postgres	slot	0	0
 Postgres	user	114	3
@@ -103,7 +103,7 @@ SQLite	dialect	30	63
 SQLite	judge	60	0
 SQLite	judge_nanos	0	0
 SQLite	operator	229	70
-SQLite	print	144	146
+SQLite	print	144	187
 SQLite	raise	0	74
 SQLite	slot	0	0
 SQLite	user	114	3
@@ -115,7 +115,7 @@ Snowflake	dialect	216	22
 Snowflake	judge	60	0
 Snowflake	judge_nanos	0	0
 Snowflake	operator	229	70
-Snowflake	print	192	146
+Snowflake	print	192	187
 Snowflake	raise	0	73
 Snowflake	slot	0	0
 Snowflake	user	115	3
@@ -127,7 +127,7 @@ Trino	dialect	209	22
 Trino	judge	60	0
 Trino	judge_nanos	0	0
 Trino	operator	229	70
-Trino	print	144	146
+Trino	print	144	187
 Trino	raise	0	73
 Trino	slot	0	0
 Trino	user	115	3

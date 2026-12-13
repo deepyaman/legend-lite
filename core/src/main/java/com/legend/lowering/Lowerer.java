@@ -853,7 +853,7 @@ public final class Lowerer {
         }
         // a count of rows a declared key makes one is 1 (KeyedCounts: the time model's D2), then the unread pruned
         // a square root's check of a column non-negative by its definition below, left out (NonNegative), then a guard
-        // SQL already gives that such a check had kept (NullGuards.leanAll)
+        // that such a root's check had kept, judged again (NullGuards.leanAll)
         return SubselectPrune.prune(NullGuards.leanAll(NonNegative.uncheckedRoots(KeyedCounts.fold(q, tableKeys))), true);
     }
 

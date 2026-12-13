@@ -1,5 +1,5 @@
 """Time Snowflake's compile of each SQL file (EXPLAIN compiles and runs nothing), in a scratch schema holding the
-replay samples' gallery tables (TABLES=gallery), the documents' (TABLES=ddl:<file>) or the island's (TABLES=island,
+replay samples' gallery tables (TABLES=gallery), the documents' (TABLES=ddl:<file>) or the island's (TABLES=island, or islandall with its other tables,
 from ../ts-snowflake-lean-sql-2026-12-11/island_db.py). Prints no secret."""
 import sys, os, json, io, csv, time, uuid
 import snowflake.connector

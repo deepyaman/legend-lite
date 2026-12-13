@@ -1908,8 +1908,8 @@ function timeseries::periodIndex<T,D,O>(t: Relation<T>[1], date: ColSpec<D⊆T>[
 }
 
 // =====================================================================================================================
-// THE LANGUAGE'S LINES (docs/TIMESERIES_LANGUAGE_2026_10_29.md R2, R5, R6; ..._DEFINES_THE_LANGUAGE_2026_10_31.md S1):
-// what a line is, how a period's rows become one value, how lines meet -- the rules TsLines calls. A line: a row per
+// THE LANGUAGE'S LINES (docs/TIMESERIES_LANGUAGE_2026_10_29.md R2, R5, R6;
+// docs/TS_LIBRARY_DEFINES_THE_LANGUAGE_2026_10_31.md S1): what a line is, how a period's rows become one value, how lines meet -- the rules TsLines calls. A line: a row per
 // line and period, its key (timeseries::All.all for no instrument), period (lines meet on it), number in time (since
 // 1970), date (its value's) and values.
 
@@ -5274,22 +5274,22 @@ function timeseries::line::winsorize<K,D>(x: Relation<(key:K, date:D, value:Numb
 
 // ROWS FORMS OF VOLATILITY'S AND SHARPE_RATIO'S RAMPS, Window(w, r) and (all, r) (lean SQL plan, step 1): the line
 // form's points and value, a column of the line's table, not a union of three branches. (The plain forms keep their
-// line forms: the answer's filter re-reads a rows form's windows, which on Snowflake cost more, 2026-12-13.) By the prefix rule a lag or a window
-// past the ramp reads the value's points, and the latest row is one; the periods a year (periodsPerYear's buckets,
-// of the points' first and last dates and count), place and length count the points (helpers::ramp's).
+// line forms: the answer's filter re-reads a rows form's windows, which on Snowflake cost more, 2026-12-13.) By the
+// prefix rule a lag or a window past the ramp reads the value's points; its periods a year (perYearOf), place and
+// length count the points.
 function timeseries::rows::perYearOf<T,K,D,P,O>(t: Relation<T>[1], key: ColSpec<K⊆T>[1], date: ColSpec<D⊆T>[1], present: ColSpec<P⊆T>[1], annualization_factor: Integer[0..1], sample: timeseries::Sample[0..1], out: ColSpec<O>[1]): Relation<T+O>[1]
 {
-  $t->extend(~rows_tm:r|dateDiff(%1970-01-01, $r->read($date)->toOne()->cast(@Date), meta::pure::functions::date::DurationUnit.SECONDS))
-    ->extend(over($key), ~[rows_hi:{p,f,r|$r.rows_tm}:y|$y->max(), rows_lo:{p,f,r|if($r->read($present)->isEmpty(), |[], |$r.rows_tm)}:y|$y->min(), rows_ct:{p,f,r|$r->read($present)}:y|$y->count()])
-    ->extend(~rows_g:x|if($x.rows_ct->toOne() < 2, |[], |(($x.rows_hi->toOne() - $x.rows_lo->toOne()) / dateDiff(%1970-01-01, %1970-01-02, meta::pure::functions::date::DurationUnit.SECONDS)) / ($x.rows_ct->toOne() - 1)))
-    ->extend(~rows_py:x|if($annualization_factor->isNotEmpty(), |$annualization_factor->toOne(), |if($sample->isNotEmpty(), |timeseries::lines::perYear($sample->toOne()), |if($x.rows_g->isEmpty(), |[],
-      |if(($x.rows_g->toOne() >= 1.0) && ($x.rows_g->toOne() < 2.1), |252,
-      |if(($x.rows_g->toOne() >= 6.0) && ($x.rows_g->toOne() < 8.0), |52,
-      |if(($x.rows_g->toOne() >= 14.0) && ($x.rows_g->toOne() < 17.0), |26,
-      |if(($x.rows_g->toOne() >= 25.0) && ($x.rows_g->toOne() < 35.0), |12,
-      |if(($x.rows_g->toOne() >= 85.0) && ($x.rows_g->toOne() < 97.0), |4,
-      |if(($x.rows_g->toOne() >= 360.0) && ($x.rows_g->toOne() < 386.0), |1, |[]))))))))))
-    ->without(~[rows_tm, rows_hi, rows_lo, rows_ct, rows_g])->rename(~rows_py, $out)
+  $t->extend(~rows_tm:r|if($r->read($present)->isEmpty(), |[], |dateDiff(%1970-01-01, $r->read($date)->toOne()->cast(@Date), meta::pure::functions::date::DurationUnit.SECONDS)))
+    ->timeseries::periodsPerYear($key, ~rows_tm, meta::pure::functions::date::DurationUnit.SECONDS, ~rows_pyi)
+    ->extend(~rows_py:r|if($annualization_factor->isNotEmpty(), |$annualization_factor->toOne(), |if($sample->isNotEmpty(), |timeseries::lines::perYear($sample->toOne()), |$r.rows_pyi)))
+    ->without(~[rows_tm, rows_pyi])->rename(~rows_py, $out)
+}
+
+// The line form takes its volatility's root on every point (timeseries::volatility): a factor given below 0 is refused
+// wherever the value has a point, past the ramp or not; true otherwise (the audit of #277).
+function timeseries::rows::rooted(annualization_factor: Integer[0..1], py: Integer[0..1]): Boolean[1]
+{
+  if($annualization_factor->isEmpty(), |true, |$py->isEmpty() || (sqrt($py->toOne()) >= 0))
 }
 
 // helpers::annualizedReturn's point (pointOut) and value (out) over back points; ...ToDate's, from the first value.
@@ -5322,7 +5322,7 @@ function timeseries::rows::volatility<T,K,D,V,P,O,Q>(t: Relation<T>[1], key: Col
     ->extend(over($key), ~rows_c:{p,f,r|$r->read($present)}:y|$y->count())
     ->extend(over($key, [$date->ascending()], rows(-($w - 1), 0)), ~rows_sw:{p,f,r|$r.rows_r}:y|if($y->count() < if($w < 2, |2, |$w), |[], |$y->stdDevSample()))
     ->extend(over($key, [$date->ascending()], rows(unbounded(), 0)), ~rows_sa:{p,f,r|$r.rows_r}:y|if($y->count() < 2, |[], |$y->stdDevSample()))
-    ->extend(~rows_q:x|if($x->read($present)->isNotEmpty(), |if(timeseries::line::helpers::rampFits($x.rows_c->toOne(), $r), |if(($x.rows_n->toOne() > $r) && ($x.rows_c->toOne() >= $w), |1, |[]), |[]), |[]))
+    ->extend(~rows_q:x|if($x->read($present)->isNotEmpty(), |if(timeseries::line::helpers::rampFits($x.rows_c->toOne(), $r), |if(timeseries::rows::rooted($annualization_factor, $x.rows_py), |if(($x.rows_n->toOne() > $r) && ($x.rows_c->toOne() >= $w), |1, |[]), |[]), |[]), |[]))
     ->extend(~rows_o:x|if(timeseries::lines::once($x.rows_t), |if($x.rows_q->isNotEmpty(), |(if($x.rows_n->toOne() <= $w, |$x.rows_sa, |$x.rows_sw)->toOne() * sqrt($x.rows_py->toOne())) * 100, |[]), |[]))
     ->without(~[rows_t, rows_py, rows_r, rows_n, rows_c, rows_sw, rows_sa])->rename(~rows_o, $out)->rename(~rows_q, $points)
 }
@@ -5335,7 +5335,7 @@ function timeseries::rows::volatility<T,K,D,V,P,O,Q>(t: Relation<T>[1], key: Col
     ->extend(over($key, [$date->ascending()], rows(unbounded(), 0)), ~rows_n:{p,f,r|$r->read($present)}:y|$y->count())
     ->extend(over($key), ~rows_c:{p,f,r|$r->read($present)}:y|$y->count())
     ->extend(over($key, [$date->ascending()], rows(unbounded(), 0)), ~rows_sa:{p,f,r|$r.rows_r}:y|if($y->count() < 2, |[], |$y->stdDevSample()))
-    ->extend(~rows_q:x|if($x->read($present)->isNotEmpty(), |if(timeseries::line::helpers::rampFits($x.rows_c->toOne(), $r), |if($x.rows_n->toOne() > $r, |1, |[]), |[]), |[]))
+    ->extend(~rows_q:x|if($x->read($present)->isNotEmpty(), |if(timeseries::line::helpers::rampFits($x.rows_c->toOne(), $r), |if(timeseries::rows::rooted($annualization_factor, $x.rows_py), |if($x.rows_n->toOne() > $r, |1, |[]), |[]), |[]), |[]))
     ->extend(~rows_o:x|if(timeseries::lines::once($x.rows_t), |if($x.rows_q->isNotEmpty(), |($x.rows_sa->toOne() * sqrt($x.rows_py->toOne())) * 100, |[]), |[]))
     ->without(~[rows_t, rows_py, rows_r, rows_n, rows_c, rows_sa])->rename(~rows_o, $out)->rename(~rows_q, $points)
 }
@@ -5359,10 +5359,10 @@ function timeseries::rows::sharpe_ratio<T,K,D,V,P,O,Q>(t: Relation<T>[1], key: C
       && if($x.rows_n->toOne() <= $w,
         |$x.rows_dp->isNotEmpty() && $x.rows_va->isNotEmpty() && $x.rows_da->isNotEmpty() && ($x.rows_va->toOne() != 0),
         |$x.rows_wp->isNotEmpty() && $x.rows_vw->isNotEmpty() && $x.rows_wa->isNotEmpty() && ($x.rows_vw->toOne() != 0)), |1, |[]), |[]), |[]))
-    ->extend(~rows_o:x|if(timeseries::lines::once($x.rows_t), |if($x->read($present)->isNotEmpty(), |if(timeseries::line::helpers::fromZero($r), |if(($x.rows_c->toOne() >= $w) && ($x.rows_n->toOne() > if($x.rows_c->toOne() == $w, |$r, |$r + 1)),
+    ->extend(~rows_o:x|if(timeseries::lines::once($x.rows_t), |if($x->read($present)->isNotEmpty(), |if(timeseries::line::helpers::fromZero($r), |if(timeseries::rows::rooted($annualization_factor, $x.rows_py), |if(($x.rows_c->toOne() >= $w) && ($x.rows_n->toOne() > if($x.rows_c->toOne() == $w, |$r, |$r + 1)),
       |if($x.rows_n->toOne() <= $w,
         |if($x.rows_va->isEmpty() || $x.rows_da->isEmpty() || ($x.rows_va->toOne() == 0), |[], |($x.rows_da->toOne() / $x.rows_va->toOne()) * 100),
-        |if($x.rows_vw->isEmpty() || $x.rows_wa->isEmpty() || ($x.rows_vw->toOne() == 0), |[], |($x.rows_wa->toOne() / $x.rows_vw->toOne()) * 100)), |[]), |[]), |[]), |[]))
+        |if($x.rows_vw->isEmpty() || $x.rows_wa->isEmpty() || ($x.rows_vw->toOne() == 0), |[], |($x.rows_wa->toOne() / $x.rows_vw->toOne()) * 100)), |[]), |[]), |[]), |[]), |[]))
     ->without(~[rows_t, rows_py, rows_r, rows_n, rows_c, rows_wp, rows_wa, rows_dp, rows_da, rows_sw, rows_sa, rows_vw, rows_va])->rename(~rows_o, $out)->rename(~rows_q, $points)
 }
 
@@ -5377,8 +5377,8 @@ function timeseries::rows::sharpe_ratio<T,K,D,V,P,O,Q>(t: Relation<T>[1], key: C
     ->extend(over($key, [$date->ascending()], rows(unbounded(), 0)), ~rows_sa:{p,f,r|$r.rows_r}:y|if($y->count() < 2, |[], |$y->stdDevSample()))
     ->extend(~rows_v:x|($x.rows_sa->toOne() * sqrt($x.rows_py->toOne())) * 100)
     ->extend(~rows_q:x|if($x->read($present)->isNotEmpty(), |if(timeseries::line::helpers::rampFits($x.rows_c->toOne(), $r), |if(($x.rows_n->toOne() > $r) && $x.rows_dp->isNotEmpty() && $x.rows_v->isNotEmpty() && $x.rows_da->isNotEmpty() && ($x.rows_v->toOne() != 0), |1, |[]), |[]), |[]))
-    ->extend(~rows_o:x|if(timeseries::lines::once($x.rows_t), |if($x->read($present)->isNotEmpty(), |if(timeseries::line::helpers::rampFits($x.rows_c->toOne(), $r), |if($x.rows_n->toOne() > $r,
-      |if($x.rows_v->isEmpty() || $x.rows_da->isEmpty() || ($x.rows_v->toOne() == 0), |[], |($x.rows_da->toOne() / $x.rows_v->toOne()) * 100), |[]), |[]), |[]), |[]))
+    ->extend(~rows_o:x|if(timeseries::lines::once($x.rows_t), |if($x->read($present)->isNotEmpty(), |if(timeseries::line::helpers::rampFits($x.rows_c->toOne(), $r), |if(timeseries::rows::rooted($annualization_factor, $x.rows_py), |if($x.rows_n->toOne() > $r,
+      |if($x.rows_v->isEmpty() || $x.rows_da->isEmpty() || ($x.rows_v->toOne() == 0), |[], |($x.rows_da->toOne() / $x.rows_v->toOne()) * 100), |[]), |[]), |[]), |[]), |[]))
     ->without(~[rows_t, rows_py, rows_r, rows_n, rows_c, rows_dp, rows_da, rows_sa, rows_v])->rename(~rows_o, $out)->rename(~rows_q, $points)
 }
 `;
