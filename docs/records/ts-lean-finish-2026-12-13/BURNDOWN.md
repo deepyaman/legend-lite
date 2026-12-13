@@ -148,27 +148,33 @@ What the first build missed, each found by a measurement or a guard and each mad
 
 **C2 (2026-12-13): the order check once a line.** The library (the 55 rows forms and `untied`) and
 `sql/dialect/SelectLayers` (it reads through a WHERE that only checks and writes the check again at the lowest level its
-reads allow), and two interactions the measurement found, both fixed: `KeyedCounts` folds a keyed count in a QUALIFY
-too, and writes a QUALIFY left with no window as a WHERE (DuckDB refuses a QUALIFY without one); `NotNullColumns`
-reads a QUALIFY as it reads a WHERE (reversion B had lost C1's gain, 2.9 s to 5.0 s). Measured on its final commit
-against main with C1, every statement whose SQL changed, side by side, best of 5:
-- the gallery's 154 went from 62.01 s to 50.05 s (−19%): 45 faster by more than 10%, 8 slower by more than 10% at
-  this run (all but the two below inside the noise of the run before). lead_lag A 3.68 s to 1.85 s and B 3.65 s to
-  1.79 s (their targets, 0.86 s and 0.74 s, not met: C3's keys are the rest), bonds C −42%, regression B −41%, the
-  correlation family −38% to −39%, beta B −39%, bollinger B and technicals B −60%;
-- the documents' 29 went from 24.68 s to 25.26 s, inside the noise (spec-15 +18% with the same SQL as a run that
-  measured −3%); spec-12 −35%, spec-11 −19%, spec-07 −15%; the island's Sharpe 4.27 s to 4.36 s, noise;
+reads allow), and what the measurement found, each fixed:
+- `KeyedCounts` folds a keyed count in a QUALIFY too, and writes a QUALIFY left with no window as a WHERE (DuckDB refuses
+  a QUALIFY without one);
+- `NotNullColumns` reads a QUALIFY as it reads a WHERE (reversion B had lost C1's gain, 2.9 s to 5.0 s);
+- `SelectLayers` writes the check of a statement's top QUALIFY where its reads are too, the QUALIFY's other filters
+  staying the top's WHERE above every window. The outermost word's line is the statement's whole value, and its check
+  had been a window over everything the statement computes: measured with only that check removed, excess D 1.77 s
+  against 1.61 s, total_return B 146 ms against 125 ms, reversion B 2.83 s against 1.85 s.
+
+Measured on its final commit against main with C1, every statement whose SQL changed, side by side, best of 5 (and best
+of 9 where a first run's figure moved past the noise):
+- the gallery's 154 went from 62.02 s to 49.25 s (−21%): lead_lag A 3.73 s to 1.86 s and B 3.69 s to 1.82 s (their
+  targets, 0.86 s and 0.74 s, not met: C3's keys are the rest), vol_corr D −41%, regression B −37%, excess D 1.71 s to
+  1.47 s, total_return B 139 ms to 127 ms; nothing slower past the noise;
+- the documents' 29 went from 25.03 s to 25.57 s, inside the noise (spec-01's +56% and spec-10's +107% were noise:
+  802 ms against 774 ms and 112 ms against 116 ms at best of 9); spec-12 −35%, spec-04 −31%; the island's Sharpe 4.52 s
+  to 4.25 s;
 - the SQL: the gallery's statements 8% smaller and their order checks 402 to 243 (fewer in 128, more in 4), the
   documents' 3% smaller and 63 to 43;
 - the answers unchanged: the 216 statements the gallery's comparison reads, row by row on DuckDB, and every #TS suite.
 
-Slower in both runs, so not noise, and put to the user (the design's target is nothing slower beyond the noise):
-- **spec-02, +62% and +79% (about 0.1 s).** A check on a line's rows goes wherever the line is read: the answer's
-  grid reads each line three times (its instruments, its periods, its values), and the check now runs in all three
-  (4 to 7). A check in a value's column was dropped with the column by the two copies that do not read it.
-- **excess D, +19% and +17% (about 0.27 s), and total_return B, about +14 ms.** The outermost word's check is a
-  QUALIFY at the top of the statement, counting the rows of the whole computed relation, where a hand writes it at
-  the line's own level; `SelectLayers` reads through a WHERE that checks, not a QUALIFY under an ORDER BY.
+Slower, and put to the user: **spec-02, +0.07 s** (158 ms to 232 ms here, +62% and +79% in two earlier runs). The answer's
+grid reads each line three times (its instruments, its periods, its values) and the check on the line's rows now runs in
+all three; a check in a value's column was dropped with the column by the two copies that do not read it. Without the
+two extra copies spec-02 is main's again (151 ms). Taking them out soundly needs a check read once a statement across
+copies of a line, where an engine may skip a join's side: left as a finding. reversion B keeps the check at its top
+(+4%, noise): its ramp's check is one condition with the ramp's row filter, below the top, which ends the chain.
 
 **A filter written after a window is written under it (found while testing C1, 2026-12-13), not this program's.**
 `->extend(over(~dept, ~ID->ascending()), ~n:{p,w,r|$p->lag($r).ID})->filter(x|$x.salary > 85.0)` over the island's
