@@ -88,37 +88,51 @@ final class NotNullColumns {
 
     /** {@code s} with each conjunct of its WHERE that tests a computed value not null read from the value's inputs. */
     private static SqlSelect rewriteWhere(SqlSelect s) {
-        SqlExpr w0 = s.where();
         // a star in the testing select would pass the columns brought up into its own answer (#285's audit, 3)
-        if (w0 == null || s.projections().isEmpty() || s.projections().stream().anyMatch(p ->
-                p.expr() instanceof SqlExpr.Star || p.expr() instanceof SqlExpr.StarExcept)) {
+        if (s.where() == null && s.qualify() == null || s.projections().isEmpty()
+                || s.projections().stream().anyMatch(p -> p.expr() instanceof SqlExpr.Star
+                        || p.expr() instanceof SqlExpr.StarExcept)) {
             return s;
         }
+        // the WHERE's tests, then the QUALIFY's: a QUALIFY reads the select's rows as its WHERE does, after its windows,
+        // and a test of a value a select below computes reads the same columns there (the plan's C2, 2026-12-13: a
+        // line's check once a line is a QUALIFY of its count, and the answer's not-null filter after it joins it)
+        SqlSource[] from = {s.from()};
+        SqlExpr where = s.where() == null ? null : rewriteClause(s.where(), from);
+        SqlExpr qualify = s.qualify() == null ? null : rewriteClause(s.qualify(), from);
+        if (where == s.where() && qualify == s.qualify()) {
+            return s;
+        }
+        return s.withFrom(from[0]).withWhere(where).withQualify(qualify);
+    }
+
+    /** {@code clause} with each conjunct that tests a computed value not null read from the value's inputs, the columns
+     *  it brings up added to {@code from[0]}; {@code clause} itself where none is. */
+    private static SqlExpr rewriteClause(SqlExpr clause, SqlSource[] from) {
         List<SqlExpr> conjuncts = new ArrayList<>();
-        flatten(w0, conjuncts);
-        SqlSource from = s.from();
+        flatten(clause, conjuncts);
         boolean changed = false;
         for (int i = 0; i < conjuncts.size(); i++) {
             SqlExpr tested = testedNotNull(conjuncts.get(i));
             if (tested == null) {
                 continue;
             }
-            Holder h = new Holder(from, new Took());
+            Holder h = new Holder(from[0], new Took());
             SqlExpr cond = at(tested, h, NONE_KNOWN);
             if (cond != null && h.changed && h.took.any) {
                 conjuncts.set(i, tighten(cond));
-                from = h.from;
+                from[0] = h.from;
                 changed = true;
             }
         }
         if (!changed) {
-            return s;
+            return clause;
         }
-        SqlExpr where = conjuncts.get(0);
+        SqlExpr out = conjuncts.get(0);
         for (int i = 1; i < conjuncts.size(); i++) {
-            where = SqlExpr.Call.of(SqlFn.AND, where, conjuncts.get(i));
+            out = SqlExpr.Call.of(SqlFn.AND, out, conjuncts.get(i));
         }
-        return s.withFrom(from).withWhere(where);
+        return out;
     }
 
     /** The x of a conjunct {@code x IS NOT NULL} or {@code NOT x IS NULL}; null for any other conjunct. */

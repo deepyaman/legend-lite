@@ -75,6 +75,30 @@ final class KeyedCounts {
         }
         return new com.legend.sql.SqlRewriter() {
             @Override
+            protected SqlQuery select(SqlSelect s) {
+                // a check decided TRUE was the whole of a QUALIFY or WHERE (a line's check once a line, keyed): it keeps
+                // every row, so it is no clause at all
+                SqlSelect out = s;
+                if (out.qualify() instanceof SqlExpr.BoolLit b && b.value()) {
+                    out = out.withQualify(null);
+                }
+                // a QUALIFY whose windows the fold took, in a select with no window of its own: the same rows as a WHERE
+                // (no window to run before or after), which every database accepts -- DuckDB refuses a QUALIFY of a
+                // select with no window function (the documents' guide-06 and guide-07, 2026-12-13)
+                if (out.qualify() != null && out.groupBy().isEmpty() && out.having() == null
+                        && !Fold.containsWindow(out.qualify())
+                        && out.projections().stream().noneMatch(p -> Fold.containsWindow(p.expr()))) {
+                    SqlExpr q = out.qualify();
+                    out = out.withQualify(null).withWhere(out.where() == null ? q
+                            : SqlExpr.Call.of(SqlFn.AND, out.where(), q));
+                }
+                if (out.where() instanceof SqlExpr.BoolLit b && b.value()) {
+                    out = out.withWhere(null);
+                }
+                return out;
+            }
+
+            @Override
             protected SqlExpr expr(SqlExpr e) {
                 if (!(e instanceof SqlExpr.Case c)) {
                     return e;
@@ -225,7 +249,31 @@ final class KeyedCounts {
                     ps.add(p);
                 }
             }
-            return changed ? out.withProjections(ps) : out;
+            SqlSelect folded = changed ? out.withProjections(ps) : out;
+            // a count of the select's rows in its QUALIFY is the same count over the same rows: the #TS library's check
+            // once a line, filter(once(n)) over the count it reads, is a QUALIFY of the count itself (the plan's C2,
+            // 2026-12-13: the documents' keyed lines kept their check there)
+            if (folded.qualify() != null) {
+                boolean[] hit = {false};
+                SqlExpr q = new com.legend.sql.SqlRewriter() {
+                    @Override
+                    protected SqlExpr expr(SqlExpr e) {
+                        if (e instanceof SqlExpr.WindowCall && countOfOne(e, rows, same)) {
+                            hit[0] = true;
+                            return new SqlExpr.IntLit(1);
+                        }
+                        return e;
+                    }
+
+                    SqlExpr apply(SqlExpr e) {
+                        return rewriteExpr(e);
+                    }
+                }.apply(folded.qualify());
+                if (hit[0]) {
+                    folded = folded.withQualify(q);
+                }
+            }
+            return folded;
         }
 
         /** {@code s} (its sources folded) with each nested select folded. */
