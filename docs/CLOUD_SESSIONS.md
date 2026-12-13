@@ -61,12 +61,12 @@ when it starts. An environment's setup script could also run `tools/cloud-distdi
 
 ## The remote cache: what CI built, read with the public key
 
-`tools/cloud-distdir.sh` also adds `common --config=cache_read` to `~/.bazelrc` (`.bazelrc`'s `cache_read` config;
-`docs/designs/2026-12-13-public-read-only-cache.md`). Bazel then reads BuildBuddy's cache, which only our CI writes,
-with the public read-only key, and builds here only what CI has not built from the same inputs; the remote downloader
-serves every pinned file CI has fetched, the GitHub archives above among them, so the script's seeding is left only
-what CI never fetched. Measured 2026-12-13 in a 4-core session, from empty caches and a fresh output base: the script
-and a build of `//:java`, then of `//core:core_tests_root` and `//spec:corpus_one`, took about 44 s with the key
+`tools/cloud-distdir.sh` also adds `common --config=cache_read` to the clone's `user.bazelrc` (`.bazelrc`'s `cache_read`
+config; `docs/designs/2026-12-13-public-read-only-cache.md`). Bazel then reads BuildBuddy's cache, which only our CI
+writes, with the public read-only key, and builds here only what CI has not built from the same inputs; the remote
+downloader serves every pinned file CI has fetched, the GitHub archives above among them, so the script's seeding is
+left only what CI never fetched. Measured 2026-12-13 in a 4-core session, from empty caches and a fresh output base: the
+script and a build of `//:java`, then of `//core:core_tests_root` and `//spec:corpus_one`, took about 44 s with the key
 (110 and 84 remote cache hits; the archives from the downloader, nothing seeded) against about 136 s without it (every
 action run here; legend-engine and legend-pure cloned and packed).
 
@@ -75,11 +75,12 @@ action run here; legend-engine and legend-pure cloned and packed).
   runs again, and a test of changed code runs because its inputs changed.
 - **Nothing goes up.** The key cannot upload (BuildBuddy enforces it), and the config sends no build events.
 - **Without the cache,** for one command: `--remote_cache= --experimental_remote_downloader=`; for the session:
-  delete the line from `~/.bazelrc`.
-- **The line is in `~/.bazelrc`, so it reaches every Bazel workspace in the container,** and one without this
-  repository's `.bazelrc` stops at once: `Config value 'cache_read' is not defined in any .rc file`. Run another
-  workspace with `bazel --nohome_rc ...`, or delete the line. A desk opts in per command, `--config=cache_read`, for
-  the same reason.
+  delete the line from `user.bazelrc`.
+- **`user.bazelrc`, not `~/.bazelrc`.** `.bazelrc` reads the clone's `user.bazelrc` after its own lines, and git
+  ignores it, so it holds one person's or one session's settings for this workspace alone. A line naming
+  `cache_read` in `~/.bazelrc` would reach every Bazel workspace on the machine, and stop any without this
+  repository's `.bazelrc` at once: `Config value 'cache_read' is not defined in any .rc file`. A desk opts in the same
+  way: `--config=cache_read` on a command, or the line in its clone's `user.bazelrc`.
 
 ## Other traps
 

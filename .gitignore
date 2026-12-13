@@ -27,3 +27,5 @@ __pycache__/
 
 # Bazel
 /bazel-*
+# one clone's own Bazel settings (.bazelrc's last line)
+/user.bazelrc

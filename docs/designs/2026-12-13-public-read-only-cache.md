@@ -3,7 +3,8 @@
 **Signed off:** the user, 2026-12-13: "Okay let's do it"; on keeping the cloud tests' results cached, given the
 evidence in The proof, step 2: "Yes"; on Snowflake's time-series tests among them: "Timeseries yes"; and on the key
 rule's amendment: "Either is fine, so choose the best option that keeps us still strong/safe" (a named exception: Tier
-and landing)
+and landing); on opting in through a per-project `user.bazelrc` in place of `~/.bazelrc` (the audit of #283, steps 4
+and 5): "Okay let's do it"; and on the temporary secret: "I'm keeping the readonly as repo secret that's harmless"
 
 ## The problem
 - **Fork PRs build with no cache.** GitHub: "With the exception of GITHUB_TOKEN, secrets are not passed to the runner
@@ -55,12 +56,13 @@ decides who writes the action cache, never who reads. Only our CI writes, as tod
 3. **CI, without the write key, reads.** In `gates-run.yml`, the step "the remote cache (BuildBuddy)" keeps its write
    path when the secret is set. Its other branch, a fork, adds `common --config=cache_read` to the runner's
    `~/.bazelrc` in place of today's warning.
-4. **Cloud sessions read by default.** `tools/cloud-distdir.sh` already writes the container's `~/.bazelrc`; it adds
-   `common --config=cache_read`. `docs/CLOUD_SESSIONS.md` says so.
-5. **Desks opt in** with `--config=cache_read`, per command. (The same line in a `~/.bazelrc`, as this design first
-   said, reaches every Bazel workspace on the machine, and one without this repository's `.bazelrc` stops: "Config
-   value 'cache_read' is not defined in any .rc file"; found by the audit of #283. A cloud session's container holds
-   this repository's workspace, so the script's line stays there, and `docs/CLOUD_SESSIONS.md` names the trap.)
+4. **Cloud sessions read by default.** `tools/cloud-distdir.sh` adds `common --config=cache_read` to the clone's
+   `user.bazelrc`, which `.bazelrc` reads after its own lines when it is there (`try-import
+   %workspace%/user.bazelrc`; git ignores it). `docs/CLOUD_SESSIONS.md` says so.
+5. **Desks opt in** with `--config=cache_read` on a command, or the same line in their clone's `user.bazelrc`.
+   (This design first said `~/.bazelrc`, for both: a line there reaches every Bazel workspace on the machine, and one
+   without this repository's `.bazelrc` stops at once, "Config value 'cache_read' is not defined in any .rc file";
+   found by the audit of #283. `user.bazelrc` reaches this workspace alone.)
 
 ## The downsides, and what answers each
 - **Anyone can read the cache and spend our BuildBuddy quota.** The cache holds a public repository's build outputs,
@@ -141,9 +143,10 @@ decides who writes the action cache, never who reads. Only our CI writes, as tod
    the key a file CI had fetched (legend-pure's archive, with no local fallback) and refused one it would have to
    fetch ("FetchBlob requires CAS write permission to fetch missing content"); Bazel then downloads that file itself
    (checked in a cloud session). So `cache_read` has the downloader, with the local fallback. The key the user then
-   pasted got BuildBuddy's same answer to an upload, checked before it was committed. The user was asked to delete
-   the temporary secret once the key was committed; its pull request records the deletion.
-2. **No secret in the cache:** above, done before the key was committed.
+   pasted got BuildBuddy's same answer to an upload, checked before it was committed. The temporary secret is kept,
+   not deleted (the user, 2026-12-13: "I'm keeping the readonly as repo secret that's harmless"): it holds the same
+   public value, and nothing reads it.
+2. **No secret in the cache:** The proof, step 2, done before the key was committed.
 3. **The PR's own CI:** its pull request.
 4. **A cold build in a cloud session** (4 cores; empty caches, a fresh output base, fetching apart from building):
    `tools/cloud-distdir.sh //:java` then a build of `//:java`, then the same for `//core:core_tests_root` and
