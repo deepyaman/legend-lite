@@ -9,7 +9,9 @@
 #
 # 1. installs bazelisk as `bazel` when none is on PATH (it then runs the version in .bazelversion);
 # 2. adds `common --distdir=<dir>` to ~/.bazelrc ($LEGEND_DISTDIR, default ~/.cache/legend-lite/distdir): Bazel then
-#    looks there first for a file named as the download URL's last segment;
+#    looks there first for a file named as the download URL's last segment; and `common --config=cache_read`, so the
+#    session reads the remote cache with the public read-only key (.bazelrc says why that is safe): it downloads what
+#    CI built and uploads nothing;
 # 3. runs `bazel fetch --keep_going` and reads which archives Bazel could not download ("Error downloading [<url>]");
 # 4. gets each one another way: Bazel's own mirror (mirror.bazel.build/<host>/<path>), else the tree at that ref
 #    cloned with git and packed as GitHub packs it (`git archive --prefix=<repo>-<ref>/ | gzip -n`: byte-identical);
@@ -33,8 +35,9 @@ if [ "${1:-}" = "--log" ]; then
 fi
 targets=("$@")
 [ ${#targets[@]} -gt 0 ] || targets=(//gates:local)
-line="common --distdir=$dist"
-grep -qxF "$line" "$HOME/.bazelrc" 2>/dev/null || echo "$line" >> "$HOME/.bazelrc"
+for line in "common --distdir=$dist" "common --config=cache_read"; do
+  grep -qxF "$line" "$HOME/.bazelrc" 2>/dev/null || echo "$line" >> "$HOME/.bazelrc"
+done
 
 # the archives a fetch log says Bazel could not download, one URL per line
 failed_urls() {

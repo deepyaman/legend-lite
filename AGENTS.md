@@ -318,7 +318,9 @@ with the user's words: [the ruling](docs/decisions/dev-loop-and-landing-2026-12-
 
 **Traps:** a heavy test `Killed` at Bazel's default concurrency: rerun it alone with `--jobs=3 --local_test_jobs=2`.
 Postgres-backed tests in a cloud session: run them through `tools/postgres/as_unprivileged.sh`. Cloud credentials come
-only from `tools/cloud-lane-credentials.sh` (`docs/CLOUD_SESSIONS.md`); nobody pastes a key anywhere.
+only from `tools/cloud-lane-credentials.sh` (`docs/CLOUD_SESSIONS.md`); nobody pastes a key anywhere, with one named
+exception: the public read-only BuildBuddy key of `.bazelrc`'s `cache_read` config, which cannot upload
+([amended 2026-12-13](docs/decisions/dev-loop-and-landing-2026-12-09.md)); any other needs the user's word.
 
 ## Landing a change
 

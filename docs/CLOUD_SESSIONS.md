@@ -59,6 +59,21 @@ there). `tools/cloud-distdir.sh --log <a bazel fetch log>` seeds from a log with
 `finos/legend-pure`), which may let the archive URLs through directly; a session's repositories are otherwise chosen
 when it starts. An environment's setup script could also run `tools/cloud-distdir.sh` at every start.
 
+## The remote cache: what CI built, read with the public key
+
+`tools/cloud-distdir.sh` also adds `common --config=cache_read` to `~/.bazelrc` (`.bazelrc`'s `cache_read` config;
+`docs/designs/2026-12-13-public-read-only-cache.md`). Bazel then reads BuildBuddy's cache, which only our CI writes,
+with the public read-only key, and builds here only what CI has not built from the same inputs; the remote downloader
+serves every pinned file CI has fetched, the GitHub archives above among them, so the script's seeding is left only
+what CI never fetched. PROOF_4_PLACEHOLDER
+
+- **A test CI passed shows `(cached) PASSED` without running here**, when its inputs are the ones CI tested. To run
+  it anyway, as to chase a flaky pass: `--nocache_test_results`. A failed result is never cached, so a failure always
+  runs again, and a test of changed code runs because its inputs changed.
+- **Nothing goes up.** The key cannot upload (BuildBuddy enforces it), and the config sends no build events.
+- **Without the cache,** for one command: `--remote_cache= --experimental_remote_downloader=`; for the session:
+  delete the line from `~/.bazelrc`. A desk opts in with `--config=cache_read`, or the same line in its `~/.bazelrc`.
+
 ## Other traps
 
 - **Never delete the LLVM toolchain's tarball from the download cache** (`~/.cache/bazel/_bazel_root/cache/repos/v1/content_addressable`,

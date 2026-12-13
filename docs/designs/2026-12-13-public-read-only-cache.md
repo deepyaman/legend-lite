@@ -25,13 +25,15 @@ and landing)
 - The merge flow (`docs/decisions/merge-flow-2026-12-10.md`, section 1): CI policy starts from a signed-off design.
 - `.bazelrc`'s rule for the `remote` config: "Only CI writes to the cache". This design keeps it. The new key can
   only read.
-- "Nobody pastes a key anywhere": `AGENTS.md`'s traps and its ruling, `docs/decisions/dev-loop-and-landing-2026-12-09.md`.
-  That rule is about credentials that open something. This key is deliberately public, so committing it is the
-  exception this design rules (both texts are amended to say so: Tier and landing).
+- "Nobody pastes a key anywhere": `AGENTS.md`'s traps and its ruling,
+  `docs/decisions/dev-loop-and-landing-2026-12-09.md`. That rule is about credentials that open something. This key
+  is deliberately public, so committing it is the exception this design rules (both texts are amended to say so: Tier
+  and landing).
 - The simple nightly's security review (`docs/records/ci-clean-sheet-2026-12-07/NIGHTLY-SIMPLE.md`, item 7, 2026-12-09):
-  the cloud lanes' test logs are no longer uploaded as artifacts. The reason, in `gates-run.yml`'s comment on that step
-  (and `tools/ci/bep.py`): "a cloud test's log may hold what its credentials let it see". And the user, the same day: "Yes of course we should cache everything on PR", so the cloud tests'
-  results are in the cache. A public read key makes those cached logs readable; The proof, step 2, is the evidence
+  the cloud lanes' test logs are no longer uploaded as artifacts. The reason, in `gates-run.yml`'s comment on that step:
+  "a cloud test's log may hold what its credentials let it see" (`tools/ci/bep.py`: "may hold what its credentials
+  see"). And the user, the same day: "Yes of course we should cache everything on PR", so the cloud tests' results are
+  in the cache. A public read key makes those cached logs readable; The proof, step 2, is the evidence
   on which the user kept them cached.
 
 ## The approach
@@ -83,9 +85,9 @@ decides who writes the action cache, never who reads. Only our CI writes, as tod
 
 ## The proof
 1. **Read-only is enforced.** The user adds the new key as a temporary repository secret. A throwaway workflow on a
-   session branch (never merged, as the capacity probe of `NIGHTLY-DESIGN.md` 9.6 was) builds with the key and `--remote_upload_local_results`
-   forced on, and the upload must be refused. It builds a target CI has built, which must hit the cache, and it tries
-   the remote downloader. The temporary secret is deleted afterwards.
+   session branch (never merged, as the capacity probe of `NIGHTLY-DESIGN.md` 9.6 was) builds with the key and
+   `--remote_upload_local_results` forced on, and the upload must be refused. It builds a target CI has built, which
+   must hit the cache, and it tries the remote downloader. The temporary secret is deleted afterwards.
 2. **No secret is in the cache (done, 2026-12-13).**
    - **Which tests could hold one.** Two groups of cached tests are given a credential, as a file path (`env_inherit`
      of `LEGENDLITE_PCT_CLOUD_PROPERTIES`), so no value is in an action's key:
@@ -94,7 +96,8 @@ decides who writes the action cache, never who reads. Only our CI writes, as tod
        `ts_replay_snowflake_test_part0` to `3`, `ts_ewma_forms_snowflake_test` and `ts_documents_snowflake_test`, run
        in the `cloud_snowflake_ts_island` and `cloud_snowflake_ts_replay` jobs.
 
-     Core's cloud probes are `external` and `local`, never cached. No other test inherits a variable or is given a
+     Core's cloud probes, `identifier_escaping_cloud_probe` and `product_raise_probe` (`core/BUILD.bazel`), are
+     `external` and `local`, never cached. No other test inherits a variable or is given a
      secret by `gates-run.yml`. Both groups log in through the same code (`CloudBackend`'s `open` and `openSystem`):
      the URL and the driver's properties from the file, nothing printed.
    - **What a cloud test's log holds.** A cloud test flaked on 2026-12-13 (`//pct:pct_bigquery_grammar`, job
