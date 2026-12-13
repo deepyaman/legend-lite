@@ -67,7 +67,7 @@ Two library changes in `projects/timeseries/model.pure`, one PR each, each measu
        the filter's placement would make the refusal engine-independent; that was wrong, and is withdrawn.
      - So the refusal is where it is today: on every database wherever a row of the line reaches the answer; in the
        one corner where no row can (another line it meets is empty, so the answer is empty) an engine may answer
-       the empty answer instead, today and after. That corner is recorded in the plan as a finding. Making it the
+       the empty answer instead, today and after. The first PR writes that corner into the plan's findings. Making it the
        same on every database needs the check outside the statement (a check statement of its own in the plan), a
        new mechanism and its own design, not this one.
    - The calendar windows, the whole-line figures and the per-point ones are not checked, as today.
