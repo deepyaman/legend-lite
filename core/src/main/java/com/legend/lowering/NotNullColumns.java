@@ -568,7 +568,8 @@ final class NotNullColumns {
     }
 
     /** Whether {@code e} is a number above zero wherever it is not NULL: a positive literal, a cast of one to a Float,
-     *  a GREATEST with such an operand (it is at least that operand, NULLs skipped). A fact fixed by the program's own
+     *  a GREATEST with such an operand (where it is not NULL it is at least that operand, whether the database's
+     *  GREATEST skips NULLs or not). A fact fixed by the program's own
      *  literals, never by row data (the folds ruling, amended 2026-12-12: a literal's sign may choose the SQL). */
     private static boolean positive(SqlExpr e) {
         SqlExpr bare = ungroup(e);

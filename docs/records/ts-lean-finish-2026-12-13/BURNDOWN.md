@@ -146,8 +146,13 @@ What the first build missed, each found by a measurement or a guard and each mad
    With the test of `se` reversion B compiled in 4.9 s, without it 2.9 s: Snowflake's compile pays for a NOT NULL test
    of a column computed deep down. It is the learning of this step most worth keeping: the same holds for any filter.
 
-**A wrong answer on main, found while testing C1 (2026-12-13), not this program's.** A filter written after a window
-is applied before it: `->extend(over(~dept, ~ID->ascending()), ~n:{p,w,r|$p->lag($r).ID})->filter(x|$x.q->isNotEmpty())`
-over the island's EMP table puts the filter in the window's own select, so the window sees only the rows the filter
-keeps (row 4's previous ID is NULL where Pure's order, the window then the filter, gives 3). Confirmed on main at
-bb47528755. Its own fix and PR, after this program's steps; the cause is not yet found.
+**A filter written after a window is written under it (found while testing C1, 2026-12-13), not this program's.**
+`->extend(over(~dept, ~ID->ascending()), ~n:{p,w,r|$p->lag($r).ID})->filter(x|$x.salary > 85.0)` over the island's
+EMP table puts the filter in the window's own WHERE, which runs before the window, so the window reads only the rows the
+filter keeps (row 4's previous ID is NULL where the window over every row gives 3). It is deliberate:
+`Fold.filterSlot` keeps legend-engine's fold for a filter that reads no window column, citing PCT
+`testExtendFilterOutNull` and `RelationMappingWindowSeamTest`; a filter that reads the window's column goes to QUALIFY,
+after it. Whether Pure means the window first and then the filter, as the steps are written, is to be read from the
+pinned legend-pure sources; if it does, lite answers Pure's way (QUALIFY, or the window's select wrapped where a
+database has none; a filter of the window's partition keys alone may stay under it, exactly), the engine's fold kept, if
+at all, by the engine edition. A change to what the product means: its own design, for the user, after this program.
