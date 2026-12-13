@@ -115,13 +115,19 @@ costs money and is noisy, and the size guard (C6) catches growth on every PR for
 **C1 (2026-12-13): the answer's not-null filter, on plain columns.** `lowering/NotNullColumns`. Measured on its
 final commit against main, every statement whose SQL changed, side by side, best of 5: the gallery's 51 went from
 30.23 s to 24.77 s (−18%), the documents' one (guide-06) 33 ms to 32 ms, the island's Sharpe unchanged (its SQL is
-the same). The answers are unchanged: the gallery's 216 statements compared row by row on DuckDB.
+the same). The answers are unchanged: the 216 statements the gallery's comparison reads, row by row on DuckDB.
 - reversion B 4.84 s to 2.89 s (its hand version 2.9 s), regression B 3.24 s to 1.87 s, two_grids C −21%, beta B −21%,
   correlation B −16%, excess D −14%, correlation A and vol_corr C −10%.
 - Slower: none past the noise at best of 9 (bonds C, first +5%, is −11%; pair B +2%), except a few statements of about
-  40 ms that are about 4 ms slower (index B, percent_change B from a date): the columns the pass reads keep a level the
-  final pruning would have merged away. Recorded, not hidden: they are below what the timer resolves well, and the
-  51 together are 18% faster.
+  40 ms that are about 4 ms slower, +10% at best of 9 (index B 37 to 41 ms, percent_change B from a date 45 to 50 ms):
+  the columns the pass reads keep a level the final pruning would have merged away. Put to the user: they are below
+  what the timer resolves well, and the 51 together are 18% faster.
+- Its audit (#285, round 1) found three shapes the gallery never takes, each now refused by the pass and tested: a
+  side an outer join pads with NULLs (a wrong answer: the condition was TRUE on the padded row), a testing select
+  with a star (the columns brought up leaked into its answer), a condition holding a subquery (renamed with the
+  select's columns). Also: a check in the ELSE of a guard stays in its branch (no AND, which keeps no order), and the
+  clamp's GREATEST is taken apart only over the dividend's own columns (a GREATEST is NULL where an operand is on some
+  databases, not on others). The gallery's SQL is the same after these fixes, byte for byte.
 
 What the first build missed, each found by a measurement or a guard and each made a rule of the pass:
 1. **Take a quotient apart where its divisor is never zero**: the correlation's clamp `c / greatest(1.0, abs(c))`,

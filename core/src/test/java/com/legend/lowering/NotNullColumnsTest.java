@@ -146,6 +146,71 @@ class NotNullColumnsTest {
     }
 
     @Test
+    void aSideAJoinPadsIsNotFollowed() {
+        // #285's audit, 2: on a LEFT join's unmatched row every column of the right side is NULL; a test TRUE there
+        // (CASE WHEN x > 0 THEN x IS NOT NULL ELSE TRUE END) would keep a row whose value is NULL
+        SqlExpr arm = when(SqlExpr.Call.of(SqlFn.GREATER, num("t0", "x"), ZERO),
+                SqlExpr.Call.of(SqlFn.TIMES, num("t0", "x"), new SqlExpr.IntLit(2)), new SqlExpr.IntLit(0));
+        SqlSelect right = select(t("t0"), null, Map.of("v", arm));
+        SqlExpr v = num("t2", "v");
+        for (SqlSource.Join.Kind kind : List.of(SqlSource.Join.Kind.LEFT, SqlSource.Join.Kind.FULL,
+                SqlSource.Join.Kind.ASOF_LEFT)) {
+            SqlSource joined = new SqlSource.Join(t("t9"), new SqlSource.Subselect(right, "t2", null), kind,
+                    SqlExpr.Call.of(SqlFn.GREATER, num("t9", "id"), ZERO));
+            SqlQuery q = select(joined, notNull(v), Map.of("v", v));
+            assertSame(q, NotNullColumns.lean(q), kind.toString());
+        }
+        // the side a join never pads is followed
+        SqlSource inner = new SqlSource.Join(t("t9"), new SqlSource.Subselect(right, "t2", null),
+                SqlSource.Join.Kind.INNER, SqlExpr.Call.of(SqlFn.GREATER, num("t9", "id"), ZERO));
+        SqlSelect followed = (SqlSelect) NotNullColumns.lean(select(inner, notNull(v), Map.of("v", v)));
+        assertEquals(true, where(followed).contains("nn0_x"), where(followed));
+    }
+
+    @Test
+    void aTestingSelectWithAStarIsLeftAsItIs() {
+        // #285's audit, 3: its star would answer the columns brought up
+        SqlSelect inner = select(t("t0"), null, Map.of("v", GUARDED));
+        SqlQuery starred = SqlSelect.starOf(new SqlSource.Subselect(inner, "t1", null)).withProjections(List.of(
+                new SqlSelect.Projection(new SqlExpr.Star("t1"), null, null))).withWhere(notNull(num("t1", "v")));
+        assertSame(starred, NotNullColumns.lean(starred));
+    }
+
+    @Test
+    void aConditionHoldingASubqueryIsLeftAsItIs() {
+        // #285's audit, 4: brought up, the subquery's own columns would be renamed with the select's
+        SqlExpr exists = new SqlExpr.Exists(select(t("t5"), SqlExpr.Call.of(SqlFn.GREATER, num("t5", "id"),
+                num("t0", "y")), Map.of("one", new SqlExpr.IntLit(1))));
+        SqlQuery q = answer(when(exists, SqlExpr.Call.of(SqlFn.PLUS, num("t0", "x"), new SqlExpr.IntLit(1)),
+                new SqlExpr.NullLit()), NotNullColumnsTest::notNull);
+        assertSame(q, NotNullColumns.lean(q));
+    }
+
+    @Test
+    void aCheckInTheElseStaysInItsBranch() {
+        // #285's audit, S1: CASE WHEN y = 0 THEN FALSE ELSE <a test holding a check> END is not written as an AND, which
+        // keeps no order: the check could be read where y = 0
+        SqlExpr raise = SqlExpr.Call.of(SqlFn.ERROR, new SqlExpr.RaiseText(RaiseKind.DIVIDE_BY_ZERO, List.of()));
+        SqlExpr check = when(SqlExpr.Call.of(SqlFn.GREATER, num("t0", "m"), new SqlExpr.IntLit(1)), raise,
+                new SqlExpr.BoolLit(true));
+        SqlExpr value = when(SqlExpr.Call.of(SqlFn.EQUAL, num("t0", "y"), ZERO), new SqlExpr.NullLit(),
+                when(check, SqlExpr.Call.of(SqlFn.PLUS, num("t0", "x"), new SqlExpr.IntLit(1)), new SqlExpr.NullLit()));
+        String rewritten = where((SqlSelect) NotNullColumns.lean(answer(value, NotNullColumnsTest::notNull)));
+        assertEquals(true, rewritten.startsWith("CASE WHEN \"t1\".\"nn0_y\" = 0 THEN FALSE ELSE CASE WHEN CASE WHEN"),
+                rewritten);
+    }
+
+    @Test
+    void aClampOverAnotherColumnIsNotTakenApart() {
+        // #285's audit, S2: x / greatest(1, abs(y)) is NULL where y is on some databases (a GREATEST that does not
+        // skip NULLs) and not on others; the clamp is taken apart only over the dividend's own columns
+        SqlExpr other = SqlExpr.Call.of(SqlFn.DIVIDE, dbl(num("t0", "x")), dbl(SqlExpr.Call.of(SqlFn.GREATEST,
+                new SqlExpr.DecimalLit(java.math.BigDecimal.ONE), SqlExpr.Call.of(SqlFn.ABS, num("t0", "y")))));
+        SqlQuery q = answer(other, NotNullColumnsTest::notNull);
+        assertSame(q, NotNullColumns.lean(q));
+    }
+
+    @Test
     void aStarLevelIsFollowed() {
         // SELECT t2.v FROM (SELECT t1.*, x AS w FROM (SELECT <guarded> AS v FROM t AS t0) AS t1) AS t2 WHERE t2.v ...
         SqlSelect inner = select(t("t0"), null, Map.of("v", GUARDED));

@@ -30,14 +30,15 @@ import java.util.Set;
  *   <li>Exact on every database. A CASE is NULL exactly where the arm it takes is, so {@code CASE WHEN c THEN a ELSE b
  *       END IS NOT NULL} is {@code CASE WHEN c THEN a IS NOT NULL ELSE b IS NOT NULL END}, a NULL arm FALSE; an
  *       arithmetic of numbers, and a number cast to a Float, is NULL exactly where an operand is; so is a quotient whose
- *       divisor is never zero: a GREATEST with a positive literal (a literal's sign choosing the SQL, the folds ruling as
- *       amended 2026-12-12), {@code NULLIF(x, 0)}, or an expression an earlier condition of its CASE tested {@code = 0}
+ *       divisor is never zero: a GREATEST with a positive literal over columns the dividend reads (a literal's sign
+ *       choosing the SQL, the folds ruling as amended 2026-12-12), {@code NULLIF(x, 0)}, or an expression an earlier
+ *       condition of its CASE tested {@code = 0}
  *       (that condition was not TRUE, so neither was the test). The conditions keep their order, so a check raises on
  *       the rows it raised on; only what raises nothing is taken apart.</li>
  *   <li>Why: Snowflake writes a computed column read from a level above out in full where it is read, so the #TS
  *       answer's filter ({@code WHERE value IS NOT NULL}) compiled each value, with every window and check under it, a
- *       second time. Read from the value's inputs as plain columns it reads none of that: regression B 3.3 s to 1.8 s,
- *       the correlation family 11% to 15% faster (docs/records/ts-lean-finish-2026-12-13/BURNDOWN.md). A boolean
+ *       second time. Read from the value's inputs as plain columns it reads none of that: reversion B 4.84 s to 2.89 s,
+ *       regression B 3.24 s to 1.87 s, the correlation family 10% to 21% faster (docs/records/ts-lean-finish-2026-12-13/BURNDOWN.md). A boolean
  *       column computed beside the value and read from above saved nothing: it is the reading of a computed column
  *       that costs.</li>
  *   <li>The value is taken apart at the level that computes it, its inputs there read as they are; levels that only
@@ -48,8 +49,9 @@ import java.util.Set;
  *       and the value's own conditions (copied, a computation costs what it saved: the core set's Cypher statements,
  *       whose arms reduce a list); one that takes nothing apart (a column read again under its CASE saves nothing, and
  *       its passed columns can keep a level that would have been merged away: the island's Sharpe, 4.3 s to 4.8 s); a
- *       select that groups or removes duplicates; a source this pass does not follow (a common table expression, a
- *       union); a value computed by a window or an aggregate in its own select.</li>
+ *       select that groups or removes duplicates; a testing select with a star (it would answer the columns brought
+ *       up); a side of a join that pads it with NULLs; a source this pass does not follow (a common table expression,
+ *       a union); a value computed by a window or an aggregate in its own select; a condition holding a subquery.</li>
  * </ul>
  */
 final class NotNullColumns {
@@ -87,7 +89,9 @@ final class NotNullColumns {
     /** {@code s} with each conjunct of its WHERE that tests a computed value not null read from the value's inputs. */
     private static SqlSelect rewriteWhere(SqlSelect s) {
         SqlExpr w0 = s.where();
-        if (w0 == null) {
+        // a star in the testing select would pass the columns brought up into its own answer (#285's audit, 3)
+        if (w0 == null || s.projections().isEmpty() || s.projections().stream().anyMatch(p ->
+                p.expr() instanceof SqlExpr.Star || p.expr() instanceof SqlExpr.StarExcept)) {
             return s;
         }
         List<SqlExpr> conjuncts = new ArrayList<>();
@@ -132,7 +136,6 @@ final class NotNullColumns {
         return null;
     }
 
-    /** The FROM a test's rewrite reads and changes, and whether it changed. */
     /** Whether a rewrite took any computation apart (an arithmetic, a quotient, a cast, a NULLIF, a GREATEST): one
      *  that only reads a column under its CASE again saves nothing, and its passed columns can keep a level that would
      *  have been merged away (the island's Sharpe, 4.3 s to 4.8 s, 2026-12-13). */
@@ -140,6 +143,7 @@ final class NotNullColumns {
         boolean any;
     }
 
+    /** The FROM a test's rewrite reads and changes, and whether it changed. */
     private static final class Holder {
         SqlSource from;
         boolean changed;
@@ -231,8 +235,7 @@ final class NotNullColumns {
      * {@code e IS NOT NULL}, exact, where it reads only plain columns and the value's own conditions: a NULL literal
      * FALSE, another literal TRUE, a column {@code c IS NOT NULL}, a CASE its arms each tested in their order (a missing
      * ELSE FALSE), an expression NULL exactly where one of its operands is ({@link #strictOperands}) its operands each
-     * tested, a GREATEST with an operand never NULL TRUE (GREATEST skips NULLs on every dialect: Snowflake's
-     * {@code greatest_ignore_nulls}, the others' own or their null-skipping forms). Null for anything else: the test
+     * tested, {@code NULLIF(c, 0)} of a column tested as it is. Null for anything else: the test
      * would copy a computation from the value, and copied it costs what it saved (the core set's Cypher statements,
      * whose arms are a list's reduction, 2026-12-13).
      */
@@ -302,12 +305,6 @@ final class NotNullColumns {
                     // NULL where the column is NULL or zero: tested as it is, over the plain column
                     return SqlExpr.Call.of(SqlFn.IS_NOT_NULL, bare);
                 }
-                if (bare instanceof SqlExpr.Call call && call.fn() == SqlFn.GREATEST && SqlExpr.raisesNothing(call)
-                        && call.args().stream().anyMatch(a -> plain(a, nonZero, took) instanceof SqlExpr.BoolLit b
-                                && b.value())) {
-                    took.any = true;
-                    return new SqlExpr.BoolLit(true);
-                }
                 return null;
             }
         }
@@ -325,7 +322,25 @@ final class NotNullColumns {
                 return call.args();
             }
             if (call.fn() == SqlFn.DIVIDE && call.args().size() == 2 && nonZero(call.args().get(1), known)) {
-                return call.args();
+                SqlExpr greatest = greatestUnder(call.args().get(1));
+                if (greatest == null) {
+                    return call.args();
+                }
+                // a divisor GREATEST(k > 0, e...): NULL where an e is NULL on some databases, never on others (#285's
+                // audit, S2). Taken apart only where each e reads columns the dividend is NULL wherever they are (the
+                // correlation's clamp c / greatest(1.0, abs(c))): then the quotient is NULL exactly where the dividend
+                // is, on every database
+                Set<SqlExpr> dividend = new java.util.HashSet<>();
+                if (!strictColumns(call.args().get(0), dividend)) {
+                    return null;
+                }
+                for (SqlExpr a : ((SqlExpr.Call) greatest).args()) {
+                    Set<SqlExpr> read = new java.util.HashSet<>();
+                    if (!literal(ungroup(a)) && (!strictColumns(a, read) || !dividend.containsAll(read))) {
+                        return null;
+                    }
+                }
+                return List.of(call.args().get(0));
             }
             return null;
         }
@@ -334,6 +349,41 @@ final class NotNullColumns {
             return List.of(c.value());
         }
         return null;
+    }
+
+    /** The GREATEST under {@code e}'s casts to a Float; null where there is none. */
+    private static @com.legend.base.Nullable SqlExpr greatestUnder(SqlExpr e) {
+        SqlExpr bare = ungroup(e);
+        if (bare instanceof SqlExpr.Cast c && c.target() == SqlType.Scalar.DOUBLE) {
+            return greatestUnder(c.value());
+        }
+        return bare instanceof SqlExpr.Call call && call.fn() == SqlFn.GREATEST ? call : null;
+    }
+
+    /** Whether {@code e} is NULL wherever one of the columns it reads is (columns, arithmetics, number casts to a Float,
+     *  over them): those columns into {@code into}. */
+    private static boolean strictColumns(SqlExpr e, Set<SqlExpr> into) {
+        SqlExpr bare = ungroup(e);
+        if (bare instanceof SqlExpr.Column c) {
+            into.add(c);
+            return true;
+        }
+        if (literal(bare)) {
+            return true;
+        }
+        List<SqlExpr> operands = bare instanceof SqlExpr.Call call && STRICT.contains(call.fn())
+                && SqlExpr.raisesNothing(call) ? call.args()
+                : bare instanceof SqlExpr.Cast c && c.target() == SqlType.Scalar.DOUBLE && SqlExpr.raisesNothing(c)
+                        ? List.of(c.value()) : null;
+        if (operands == null) {
+            return false;
+        }
+        for (SqlExpr o : operands) {
+            if (!strictColumns(o, into)) {
+                return false;
+            }
+        }
+        return true;
     }
 
     /**
@@ -413,8 +463,9 @@ final class NotNullColumns {
             whens.add(new SqlExpr.Case.When(w.condition(), tighten(w.then())));
         }
         SqlExpr els = c.otherwise() == null ? null : tighten(c.otherwise());
+        // only where x raises nothing: an AND keeps no order, and a check in x must stay in its branch (#285's audit, S1)
         if (whens.size() == 1 && els != null && ungroup(whens.get(0).then()) instanceof SqlExpr.BoolLit b
-                && !b.value()) {
+                && !b.value() && SqlExpr.raisesNothing(els)) {
             SqlExpr cond = whens.get(0).condition();
             Set<SqlExpr> compared = new java.util.LinkedHashSet<>();
             Set<SqlExpr> nullTested = new java.util.LinkedHashSet<>();
@@ -573,11 +624,13 @@ final class NotNullColumns {
                         named(l.condition(), alias));
             }
             case SqlSource.Join j -> {
-                Lifted left = liftFrom(j.left(), alias, column, took);
+                // only a side the join never pads with NULLs: on a padded row every column brought up is NULL, and a
+                // condition TRUE there would keep a row whose value is NULL (#285's audit, 2)
+                Lifted left = j.kind().padsLeft() ? null : liftFrom(j.left(), alias, column, took);
                 if (left != null) {
                     yield new Lifted(new SqlSource.Join(left.source(), j.right(), j.kind(), j.on()), left.condition());
                 }
-                Lifted right = liftFrom(j.right(), alias, column, took);
+                Lifted right = j.kind().padsRight() ? null : liftFrom(j.right(), alias, column, took);
                 yield right == null ? null
                         : new Lifted(new SqlSource.Join(j.left(), right.source(), j.kind(), j.on()), right.condition());
             }
@@ -651,7 +704,9 @@ final class NotNullColumns {
         } else {
             return null;
         }
-        if (Fold.containsWindow(cond) || SqlAgg.aggregatesSelect(cond)) {
+        // a subquery's own columns are not the select's sources': renamed with them it would read nothing (#285's
+        // audit, 4)
+        if (Fold.containsWindow(cond) || SqlAgg.aggregatesSelect(cond) || SqlProbes.containsSubquery(cond)) {
             return null;
         }
         // each column of the select's sources the condition reads, passed on by name: through a star that passes it
