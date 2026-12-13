@@ -121,7 +121,7 @@ final class SelectLayers extends SqlRewriter {
             return null;
         }
         chain.add(top);
-        for (SqlSelect at = top; at.where() == null && at.from() instanceof SqlSource.Subselect sub
+        for (SqlSelect at = top; (at.where() == null || checksOnly(at.where())) && at.from() instanceof SqlSource.Subselect sub
                 && sub.inner() instanceof SqlSelect in && keepsRows(in, true); at = in) {
             chain.add(in);
         }
@@ -134,8 +134,20 @@ final class SelectLayers extends SqlRewriter {
         List<Def> defs = new ArrayList<>();
         Map<SqlExpr, Def> byExpr = new HashMap<>();
         Map<String, Def> below = null;
+        List<Def> checks = new ArrayList<>();
         for (int i = chain.size() - 1; i >= 0; i--) {
             SqlSelect level = chain.get(i);
+            if (i < chain.size() - 1 && level.where() != null) {
+                // a check of a level above the bottom: TRUE on every row, or a raise -- the rows it is read on are the
+                // level's, which are the bottom's, so it is the same check read again as a WHERE where its reads are
+                Resolve r = new Resolve(((SqlSource.Subselect) level.from()).alias(), java.util.Objects.requireNonNull(
+                        below));
+                SqlExpr c = r.apply(level.where());
+                if (r.refused) {
+                    return null;
+                }
+                checks.add(intern(c, defs, byExpr));
+            }
             Map<String, Def> mine = new LinkedHashMap<>();
             for (SqlSelect.Projection p : level.projections()) {
                 SqlExpr e = p.expr();
@@ -171,6 +183,10 @@ final class SelectLayers extends SqlRewriter {
             d.uses++;
             reach(d, reached);
         });
+        checks.forEach(d -> {
+            d.uses++;
+            reach(d, reached);
+        });
         for (Def d : defs) {
             if (reached.contains(d)) {
                 d.times.forEach((r, n) -> r.uses += n);
@@ -192,11 +208,14 @@ final class SelectLayers extends SqlRewriter {
         for (Def d : tops) {
             levels = Math.max(levels, Math.max(1, d.level));
         }
+        for (Def d : checks) {
+            levels = Math.max(levels, Math.max(1, d.level));
+        }
         // a value that may raise is computed whoever reads it, on every row, as its level computed it before: below
         // the top, whose columns are the chain's
         List<Def> raising = new ArrayList<>();
         for (Def d : defs) {
-            if (d.raises && !tops.contains(d)) {
+            if (d.raises && !tops.contains(d) && !checks.contains(d)) {
                 raising.add(d);
                 levels = Math.max(levels, d.level + 1);
             }
@@ -208,6 +227,10 @@ final class SelectLayers extends SqlRewriter {
         }
         for (Def d : raising) {
             read(d, d.level + 1, defs);
+        }
+        // each check a WHERE of the lowest level its reads allow, never a column (an unread column an engine may skip)
+        for (Def d : checks) {
+            computeAt(d, Math.max(1, d.level), defs);
         }
         // which values are columns, and up to which level each is carried
         for (Def d : tops) {
@@ -275,7 +298,14 @@ final class SelectLayers extends SqlRewriter {
             }
             SqlSource source = k == 1 ? from : new SqlSource.Subselect(java.util.Objects.requireNonNull(out),
                     java.util.Objects.requireNonNull(alias), null);
-            out = new SqlSelect(ps, false, source, k == 1 ? where : null, List.of(), null, null, List.of(), null,
+            SqlExpr levelWhere = k == 1 ? where : null;
+            for (Def d : checks) {
+                if (Math.max(1, d.level) == k) {
+                    SqlExpr c = write(d, k, alias, defs);
+                    levelWhere = levelWhere == null ? c : SqlExpr.Call.of(SqlFn.AND, levelWhere, c);
+                }
+            }
+            out = new SqlSelect(ps, false, source, levelWhere, List.of(), null, null, List.of(), null,
                     null, List.of());
         }
         // never a statement much larger (its columns carried up, its expressions written into readers): each one is
@@ -299,6 +329,41 @@ final class SelectLayers extends SqlRewriter {
         return after > 2 * before ? null : out;
     }
 
+    /**
+     * Whether {@code w} keeps every row: each of its conjuncts a CASE whose arms are each TRUE or a raise (the
+     * #TS library's checks once a line: {@code CASE WHEN n > 1 THEN <raise> ELSE TRUE END}, the plan's step C2, the
+     * user, 2026-12-13). Such a WHERE drops no row; a row it does not keep it refuses.
+     */
+    private static boolean checksOnly(SqlExpr w) {
+        List<SqlExpr> conjuncts = new ArrayList<>();
+        conjuncts(w, conjuncts);
+        for (SqlExpr c : conjuncts) {
+            if (!(c instanceof SqlExpr.Case k) || k.otherwise() == null) {
+                return false;
+            }
+            List<SqlExpr> arms = new ArrayList<>();
+            k.whens().forEach(x -> arms.add(x.then()));
+            arms.add(k.otherwise());
+            for (SqlExpr a : arms) {
+                SqlExpr bare = a instanceof SqlExpr.Group g ? g.inner() : a;
+                if (!(bare instanceof SqlExpr.BoolLit b && b.value()) && !(bare.type() instanceof TypeFact.Raises)) {
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+
+    private static void conjuncts(SqlExpr e, List<SqlExpr> out) {
+        if (e instanceof SqlExpr.Group g) {
+            conjuncts(g.inner(), out);
+        } else if (e instanceof SqlExpr.Call c && c.fn() == SqlFn.AND) {
+            c.args().forEach(a -> conjuncts(a, out));
+        } else {
+            out.add(e);
+        }
+    }
+
     /** {@code e}'s nodes. */
     private static int nodes(SqlExpr e) {
         int n = 1;
@@ -313,7 +378,7 @@ final class SelectLayers extends SqlRewriter {
     private static boolean keepsRows(SqlSelect s, boolean bottom) {
         if (s.projections().isEmpty() || s.distinct() || !s.groupBy().isEmpty() || s.having() != null
                 || s.qualify() != null || !s.orderBy().isEmpty() || s.limit() != null || s.offset() != null
-                || s.where() != null && !bottom) {
+                || s.where() != null && !bottom && !checksOnly(s.where())) {
             return false;
         }
         Set<String> names = new HashSet<>();

@@ -121,3 +121,23 @@ Tier 2 (the library is product code under the #TS tile's budget). Two PRs, the o
 audited at an effort proportional to it, with `run-cloud` on its final commit. The first amends the register row S149:
 its mechanism text (the check once a line, in the line's own filter) and the engines' corner (an empty answer where
 another line is empty, today and after).
+
+## Amended 2026-12-13: the lowering reads through a check
+
+**Signed off:** the user, 2026-12-13: "Yes on c2", answering "Do you approve amending C2's design to allow that one
+lowering change: a check-only filter treated as keeping every row?"
+
+Building the first PR found two things the design did not foresee:
+- **Where the filter goes.** Right after a line's rows a date are counted, every refusal holds. Placed after the form's
+  windows instead, an engine read a ramp's own filter first and skipped the check on the rows it dropped: DuckDB lost
+  two refusals (`TsIslandTest`, a tie in a ramp; `TsGsquantParityTest`, an adversarial case). So the filter goes right
+  after the count.
+- **What that costs.** There, the filter is a level of its own, and the lowering's chain of levels (`SelectLayers`,
+  which lays out a chain of windows each once) stopped at any level with a WHERE: a statement of hedge_ratio and
+  residual computed their regression twice (`TsIslandTest.aPairsHedgeRatioAndResidualComputeTheirRegressionOnce`).
+
+The amendment: `SelectLayers` treats a WHERE whose every conjunct is a CASE of TRUE or raising arms as keeping every row,
+so the chain reads through it, and writes the check again as a WHERE of the lowest level its reads allow, never as a
+column (an engine may skip a column no one reads, and the check with it). It is the one change to the lowering; the
+rest of the design stands. The hazard of 2026-11-06 was measured first, as the design required: H2's planner no longer
+nests such a filter (`ts_island_test`'s heap peaks about 200 MB of 512).

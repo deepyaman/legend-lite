@@ -1824,6 +1824,22 @@ class TsIslandTest {
     }
 
     @Test
+    void aTieOnADateTheOtherLineLacksIsRefusedWhereLaterDatesMeet() throws Exception {
+        // the plan's step C2 (docs/designs/2026-12-13-ts-line-check-once.md, the proof): p is AAA's rows and BBB's first,
+        // so its first date has two rows; q is BBB's rows after that date, so the tie meets no row of q. The tie still
+        // orders p's later returns, which meet q's: refused, on every database, with the check in the line's filter as
+        // with the check in each value
+        for (TestBackend backend : backends()) {
+            String q = "|#TS{SELECT correlation(returns(p.CLOSE), returns(q.CLOSE), 3) AS c"
+                    + " FROM (PRICES WHERE SYMBOL = 'AAA' OR DAY = '2024-01-20') p ON DAY,"
+                    + " (PRICES WHERE SYMBOL = 'BBB' AND DAY > '2024-01-20') q ON DAY}#";
+            Exception e = assertThrows(Exception.class, () -> rows(backend, q), backend + ": a tie the other line lacks");
+            assertTrue(String.valueOf(e.getMessage()).contains("several rows on one date, which have no order: add BY"),
+                    backend + ": refused by name: " + e.getMessage());
+        }
+    }
+
+    @Test
     void aLineOfMomentsMeetingALineOfDaysIsRefusedNamingTheFix() throws Exception {
         // the time model's D4 (ruled 2026-11-03): TICKS has AAA's moments (10:00 and 15:00 each day), PRICES its days. A
         // moment is no day, and the two ways to pair them answer different questions, so v1 refuses where they meet --
