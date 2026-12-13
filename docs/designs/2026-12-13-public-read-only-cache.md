@@ -1,7 +1,9 @@
 # The build cache, readable by everyone, written only by our CI: a public read-only key (2026-12-13)
 
-**Signed off:** the user, 2026-12-13: "Okay let's do it"; and on keeping the cloud tests' results cached, given the
-evidence in The proof, step 2: "Yes"
+**Signed off:** the user, 2026-12-13: "Okay let's do it"; on keeping the cloud tests' results cached, given the
+evidence in The proof, step 2: "Yes"; on Snowflake's time-series tests among them: "Timeseries yes"; and on the key
+rule's amendment: "Either is fine, so choose the best option that keeps us still strong/safe" (a named exception: Tier
+and landing)
 
 ## The problem
 - **Fork PRs build with no cache.** GitHub: "With the exception of GITHUB_TOKEN, secrets are not passed to the runner
@@ -113,8 +115,8 @@ decides who writes the action cache, never who reads. Only our CI writes, as tod
    - **A failure is never cached.** Bazel uploads only passing results, so a login failure, the one place a driver
      could echo a credential, never reaches the cache. A flaky test's failed first attempt is the exception unproven:
      whether its log reaches the cache with the passing attempt's result.
-   - **Kept cached** (the user, 2026-12-13: "Yes"). What stays unproven is that no third-party driver prints a
-     credential while a test passes.
+   - **Kept cached** (the user, 2026-12-13: "Yes", and of the time-series tests, "Timeseries yes"). What stays
+     unproven is that no third-party driver prints a credential while a test passes.
 3. **The PR's own CI** passes on the same-repo write path.
 4. **A cold build in a cloud session**, with and without `cache_read`: wall time and remote cache hits for the
    focused targets of `AGENTS.md`'s tier 1.
@@ -126,6 +128,9 @@ Tier 2 (`.bazelrc`, `.github/`, `tools/`, the rules). One PR after proof 1:
   never in this file") rewritten to name this public key;
 - the CI branch in `gates-run.yml`, the cloud script and `docs/CLOUD_SESSIONS.md`;
 - a dated "Amended" section in `docs/decisions/dev-loop-and-landing-2026-12-09.md` and the matching words in
-  `AGENTS.md`'s trap: nobody pastes a key, but this read-only key is committed on purpose. This sign-off covers both.
+  `AGENTS.md`'s trap. The rule stays "nobody pastes a key anywhere", with ONE named exception: the read-only
+  BuildBuddy key in `.bazelrc`'s `cache_read` config, which this design proved cannot write; any other exception needs
+  the user's word. Not "nobody pastes a private key": that would leave each agent to judge which keys are private.
+  This sign-off covers both texts.
 
 Its PR names this design and records proofs 1, 3 and 4.
