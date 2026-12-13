@@ -89,9 +89,10 @@ common:ci --experimental_repository_downloader_retries=3
 # THE REMOTE CACHE (the build rebuild's L1e, 2026-10-07; OD-5): BuildBuddy, written by CI, read by any desk that asks,
 # so a lane downloads what an earlier job built (the native image, the WebAssembly planner, the bundles) instead of
 # building it again on its own runner. `--config=remote` and the key, `--remote_header=x-buildbuddy-api-key=...`, go in
-# ~/.bazelrc: CI writes them from the repository secret BUILDBUDDY_API_KEY (gates-run.yml); a desk puts its own key
-# there, never in this file. Only CI writes to the cache: this config uploads nothing (noremote_upload_local_results),
-# CI's own rc turns uploads on; so what the cache holds was built by CI, whatever key a desk has. The event upload
+# ~/.bazelrc: CI writes them from the repository secret BUILDBUDDY_API_KEY (gates-run.yml); a desk with a key of its
+# own puts it there, never in this file. The one key in this file is `cache_read`'s, below: public, and able only to
+# read. Only CI writes to the cache: this config uploads nothing (noremote_upload_local_results), CI's own rc turns
+# uploads on; so what the cache holds was built by CI, whatever key a desk has. The event upload
 # gives every build a page with per-action timings (bes_results_url). Measured 2026-10-07 against a dead endpoint: a
 # cache unreachable from the start was a warning (Bazel built locally, exit 0; probed again on 2026-12-10, with
 # --remote_download_minimal as the test jobs run, it ended the command with exit 34: below); an unreachable event
@@ -123,6 +124,28 @@ common:remote --incompatible_remote_local_fallback_for_remote_cache
 #   (tools/ci/lane-flags.sh's bazel_exit). Scoped to `test`, the flag costs a build-then-test no analysis (probed on
 #   9.3.3: no "discarding analysis cache").
 test:remote --experimental_remote_cache_eviction_retries=0
+# READING THE CACHE WITHOUT A KEY OF ONE'S OWN (docs/designs/2026-12-13-public-read-only-cache.md, signed off by the
+# user 2026-12-13): `--config=cache_read` is the `remote` config with BuildBuddy's read-only key, for a build that has
+# no write key: a fork's PR in CI (gates-run.yml), a cloud session (tools/cloud-distdir.sh), a desk that asks for it.
+# The key is PUBLIC, deliberately: it can download from the cache and upload nothing, which BuildBuddy enforces
+# (proven 2026-12-13, runs 49125834351 and 49126059360, with the read-only key as a temporary secret: an upload forced
+# on left no entry the write key could find; and the value below, before it was committed, got BuildBuddy's same
+# refusal: "not authorized to write local results to the remote cache"). It is the one key committed here, the named
+# exception to "nobody pastes a key anywhere" (AGENTS.md's traps; docs/decisions/dev-loop-and-landing-2026-12-09.md,
+# amended 2026-12-13). It sends no build events (an empty bes_backend): anyone's build would otherwise file its
+# invocation, command line included, in our account. If the key is abused, a new one replaces it here, one line. The
+# remote downloader, as CI's (gates-run.yml): BuildBuddy serves this key a pinned file CI's downloads already fetched
+# (legend-pure's archive, run 49126263388, with no local fallback) and refuses one it would have to fetch ("FetchBlob
+# requires CAS write permission to fetch missing content", run 49126059360), which Bazel then downloads itself; a cloud
+# session's refused GitHub archives (docs/CLOUD_SESSIONS.md) come this way. Bazel still checks every file against the
+# checksum the build pins. Always on for one clone: the line `common --config=cache_read` in its user.bazelrc (the
+# last line of this file), never in ~/.bazelrc, which would stop Bazel in any workspace without this file ("Config
+# value 'cache_read' is not defined"): docs/CLOUD_SESSIONS.md.
+common:cache_read --config=remote
+common:cache_read --remote_header=x-buildbuddy-api-key=BoXOSINENo5cX316OsoX
+common:cache_read --bes_backend=
+common:cache_read --experimental_remote_downloader=grpcs://remote.buildbuddy.io
+common:cache_read --experimental_remote_downloader_local_fallback
 # REPINNING READS NO HOST MAVEN REPOSITORY (Bazel workplan P1-25b). `bazel run @<pool>//:pin` on a
 # `resolver = "maven"` pool (maven_test, maven_upstream, maven_runner) otherwise resolves through
 # ~/.m2/repository, as its first repository and its cache (rules_jvm_external 7.1's ResolverConfig sets the
@@ -200,3 +223,8 @@ build:bazel10 --incompatible_resolve_select_keys_eagerly
 build:bazel10 --incompatible_disable_starlark_host_transitions
 build:bazel10 --incompatible_check_external_repo_source_dir_package_boundary
 build:bazel10 --incompatible_disable_non_executable_java_binary
+# ONE CLONE'S OWN SETTINGS (docs/designs/2026-12-13-public-read-only-cache.md, steps 4 and 5): a person's or a cloud
+# session's lines for this workspace alone, such as `common --config=cache_read`; git ignores the file, so nothing in
+# it is committed. Read after every line above, so its lines win over them (Bazel reads ~/.bazelrc after this file,
+# and its lines win over both); a line in ~/.bazelrc reaches every Bazel workspace on the machine instead.
+try-import %workspace%/user.bazelrc

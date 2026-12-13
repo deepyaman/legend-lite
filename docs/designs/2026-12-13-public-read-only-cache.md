@@ -3,7 +3,8 @@
 **Signed off:** the user, 2026-12-13: "Okay let's do it"; on keeping the cloud tests' results cached, given the
 evidence in The proof, step 2: "Yes"; on Snowflake's time-series tests among them: "Timeseries yes"; and on the key
 rule's amendment: "Either is fine, so choose the best option that keeps us still strong/safe" (a named exception: Tier
-and landing)
+and landing); on opting in through a per-project `user.bazelrc` in place of `~/.bazelrc` (the audit of #283, steps 4
+and 5): "Okay let's do it"; and on the temporary secret: "I'm keeping the readonly as repo secret that's harmless"
 
 ## The problem
 - **Fork PRs build with no cache.** GitHub: "With the exception of GITHUB_TOKEN, secrets are not passed to the runner
@@ -25,13 +26,15 @@ and landing)
 - The merge flow (`docs/decisions/merge-flow-2026-12-10.md`, section 1): CI policy starts from a signed-off design.
 - `.bazelrc`'s rule for the `remote` config: "Only CI writes to the cache". This design keeps it. The new key can
   only read.
-- "Nobody pastes a key anywhere": `AGENTS.md`'s traps and its ruling, `docs/decisions/dev-loop-and-landing-2026-12-09.md`.
-  That rule is about credentials that open something. This key is deliberately public, so committing it is the
-  exception this design rules (both texts are amended to say so: Tier and landing).
+- "Nobody pastes a key anywhere": `AGENTS.md`'s traps and its ruling,
+  `docs/decisions/dev-loop-and-landing-2026-12-09.md`. That rule is about credentials that open something. This key
+  is deliberately public, so committing it is the exception this design rules (both texts are amended to say so: Tier
+  and landing).
 - The simple nightly's security review (`docs/records/ci-clean-sheet-2026-12-07/NIGHTLY-SIMPLE.md`, item 7, 2026-12-09):
-  the cloud lanes' test logs are no longer uploaded as artifacts. The reason, in `gates-run.yml`'s comment on that step
-  (and `tools/ci/bep.py`): "a cloud test's log may hold what its credentials let it see". And the user, the same day: "Yes of course we should cache everything on PR", so the cloud tests'
-  results are in the cache. A public read key makes those cached logs readable; The proof, step 2, is the evidence
+  the cloud lanes' test logs are no longer uploaded as artifacts. The reason, in `gates-run.yml`'s comment on that step:
+  "a cloud test's log may hold what its credentials let it see" (`tools/ci/bep.py`: "may hold what its credentials
+  see"). And the user, the same day: "Yes of course we should cache everything on PR", so the cloud tests' results are
+  in the cache. A public read key makes those cached logs readable; The proof, step 2, is the evidence
   on which the user kept them cached.
 
 ## The approach
@@ -53,9 +56,13 @@ decides who writes the action cache, never who reads. Only our CI writes, as tod
 3. **CI, without the write key, reads.** In `gates-run.yml`, the step "the remote cache (BuildBuddy)" keeps its write
    path when the secret is set. Its other branch, a fork, adds `common --config=cache_read` to the runner's
    `~/.bazelrc` in place of today's warning.
-4. **Cloud sessions read by default.** `tools/cloud-distdir.sh` already writes the container's `~/.bazelrc`; it adds
-   `common --config=cache_read`. `docs/CLOUD_SESSIONS.md` says so.
-5. **Desks opt in** with `--config=cache_read`, or the same line in their own `~/.bazelrc`.
+4. **Cloud sessions read by default.** `tools/cloud-distdir.sh` adds `common --config=cache_read` to the clone's
+   `user.bazelrc`, which `.bazelrc` reads after its own lines when it is there (`try-import
+   %workspace%/user.bazelrc`; git ignores it). `docs/CLOUD_SESSIONS.md` says so.
+5. **Desks opt in** with `--config=cache_read` on a command, or the same line in their clone's `user.bazelrc`.
+   (This design first said `~/.bazelrc`, for both: a line there reaches every Bazel workspace on the machine, and one
+   without this repository's `.bazelrc` stops at once, "Config value 'cache_read' is not defined in any .rc file";
+   found by the audit of #283. `user.bazelrc` reaches this workspace alone.)
 
 ## The downsides, and what answers each
 - **Anyone can read the cache and spend our BuildBuddy quota.** The cache holds a public repository's build outputs,
@@ -72,6 +79,10 @@ decides who writes the action cache, never who reads. Only our CI writes, as tod
   and a desk only where its flags match CI's. The proof measures Linux.
 - **Read-only might not be enforced.** BuildBuddy's docs promise the behaviour without saying where it is enforced.
   The proof tests it before the key is public.
+- **A fork's test job can now end on a cache failure** (exit 39: `.bazelrc`'s `test:remote` leaves it to a rerun of
+  the job), and `auto-rerun.yml` never reruns a fork's run (`tools/ci/rerun.py`'s `owned()`), so a maintainer reruns
+  that job by hand; found by the audit of #283. A rare failure, as on same-repo runs; rerunning a fork's runs is a
+  question of its own.
 
 ## What it will not do
 - Fork runs, cloud sessions and desks never write to the cache. A fork PR's second push rebuilds its own changes
@@ -83,9 +94,9 @@ decides who writes the action cache, never who reads. Only our CI writes, as tod
 
 ## The proof
 1. **Read-only is enforced.** The user adds the new key as a temporary repository secret. A throwaway workflow on a
-   session branch (never merged, as the capacity probe of `NIGHTLY-DESIGN.md` 9.6 was) builds with the key and `--remote_upload_local_results`
-   forced on, and the upload must be refused. It builds a target CI has built, which must hit the cache, and it tries
-   the remote downloader. The temporary secret is deleted afterwards.
+   session branch (never merged, as the capacity probe of `NIGHTLY-DESIGN.md` 9.6 was) builds with the key and
+   `--remote_upload_local_results` forced on, and the upload must be refused. It builds a target CI has built, which
+   must hit the cache, and it tries the remote downloader. The temporary secret is deleted afterwards.
 2. **No secret is in the cache (done, 2026-12-13).**
    - **Which tests could hold one.** Two groups of cached tests are given a credential, as a file path (`env_inherit`
      of `LEGENDLITE_PCT_CLOUD_PROPERTIES`), so no value is in an action's key:
@@ -94,7 +105,8 @@ decides who writes the action cache, never who reads. Only our CI writes, as tod
        `ts_replay_snowflake_test_part0` to `3`, `ts_ewma_forms_snowflake_test` and `ts_documents_snowflake_test`, run
        in the `cloud_snowflake_ts_island` and `cloud_snowflake_ts_replay` jobs.
 
-     Core's cloud probes are `external` and `local`, never cached. No other test inherits a variable or is given a
+     Core's cloud probes, `identifier_escaping_cloud_probe` and `product_raise_probe` (`core/BUILD.bazel`), are
+     `external` and `local`, never cached. No other test inherits a variable or is given a
      secret by `gates-run.yml`. Both groups log in through the same code (`CloudBackend`'s `open` and `openSystem`):
      the URL and the driver's properties from the file, nothing printed.
    - **What a cloud test's log holds.** A cloud test flaked on 2026-12-13 (`//pct:pct_bigquery_grammar`, job
@@ -121,6 +133,33 @@ decides who writes the action cache, never who reads. Only our CI writes, as tod
 4. **A cold build in a cloud session**, with and without `cache_read`: wall time and remote cache hits for the
    focused targets of `AGENTS.md`'s tier 1.
 5. **After merging**, the next fork PR's run is timed against the 24.6-minute median above.
+
+## The proof's results (2026-12-13)
+1. **Read-only is enforced.** The throwaway workflow's runs 49125834351, 49126059360 and 49126263388, with the key as
+   the temporary secret: with `--remote_upload_local_results` forced on, BuildBuddy answered "the current account is
+   not authorized to write local results to the remote cache", and the write key then found no entry of the read-only
+   key's action (0 hits), where the control, the read-only key reading the write key's entry, found 1. The key read
+   `//:java` as the product job builds it: 110 of 121 actions from the cache, in 23 s. The remote downloader served
+   the key a file CI had fetched (legend-pure's archive, with no local fallback) and refused one it would have to
+   fetch ("FetchBlob requires CAS write permission to fetch missing content"); Bazel then downloads that file itself
+   (checked in a cloud session). So `cache_read` has the downloader, with the local fallback. The key the user then
+   pasted got BuildBuddy's same answer to an upload, checked before it was committed. The temporary secret is kept,
+   not deleted (the user, 2026-12-13: "I'm keeping the readonly as repo secret that's harmless"): it holds the same
+   public value, and nothing reads it.
+2. **No secret in the cache:** The proof, step 2, done before the key was committed.
+3. **The PR's own CI:** its pull request.
+4. **A cold build in a cloud session** (4 cores; empty caches, a fresh output base, fetching apart from building):
+   `tools/cloud-distdir.sh //:java` then a build of `//:java`, then the same for `//core:core_tests_root` and
+   `//spec:corpus_one`.
+
+   | | without the key | with `cache_read` |
+   |---|---|---|
+   | the script, `//:java` | 29 s | 25 s |
+   | build `//:java` | 39 s, all 121 actions here | 6 s, 110 remote cache hits |
+   | the script, the two targets | 29 s, both upstream archives cloned and packed | 7 s, both from the downloader |
+   | build the two targets | 39 s, all 116 actions here | 6 s, 84 remote cache hits |
+
+   No call stalled, so `cache_read` keeps the `remote` config's timeout.
 
 ## Tier and landing
 Tier 2 (`.bazelrc`, `.github/`, `tools/`, the rules). One PR after proof 1:

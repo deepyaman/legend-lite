@@ -102,7 +102,7 @@ SQL size pins, which may only go down. SQL text staying the same is not a goal.
 - A cloud database run by hand in a session (rarely needed now: `run-cloud`) takes its credentials from
   `tools/cloud-lane-credentials.sh <database>` with the Legend Dev environment's AWS key, and
   `LEGENDLITE_PCT_CLOUD_PROPERTIES=$HOME/.legendlite/cloud-pct.properties`; nobody pastes a key anywhere
-  (`docs/CLOUD_SESSIONS.md`).
+  (`docs/CLOUD_SESSIONS.md`; one named exception: "Amended (2026-12-13)", below).
 - A session in another account cannot be reached with `get_session` or `send_message`; its work reaches this one only
   through a pushed branch.
 
@@ -208,3 +208,15 @@ measurements and scale tests (`//gates:nightly_extra`). "A major change takes th
 and the labels' table's "sometimes: a change to core, the planner, a dialect, exec or the build", no longer hold: the
 label is put on by hand, for a change aimed at the measurements or the scale tests, and is never a condition of
 landing. `run-cloud` and `run-platforms` stay as they were.
+
+## Amended (2026-12-13): one named exception to "nobody pastes a key anywhere"
+
+**Signed off:** the user, 2026-12-13, on `docs/designs/2026-12-13-public-read-only-cache.md`: "Okay let's do it"; and
+on this amendment: "Either is fine, so choose the best option that keeps us still strong/safe".
+
+"Nobody pastes a key anywhere" (the traps above, and `AGENTS.md`'s) stands, with ONE named exception: the read-only
+BuildBuddy key in `.bazelrc`'s `cache_read` config, committed and public by design. BuildBuddy refuses it every upload,
+proven before it was committed (2026-12-13, runs 49125834351 and 49126059360 of a throwaway workflow: an upload forced
+on with this key left no entry the write key could find). So the cache stays written by our CI alone, and a fork's PR,
+a cloud session or a desk reads it. Any other exception needs the user's word. The rule is deliberately not "nobody
+pastes a private key": that would leave each agent to judge which keys are private.
