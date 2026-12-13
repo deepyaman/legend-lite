@@ -1,0 +1,68 @@
+package com.legend.integration;
+
+import com.legend.Compiler;
+import com.legend.compiler.element.ModelContext;
+import com.legend.executionplan.ExecutionPlan;
+import com.legend.testbackend.TestBackend;
+import com.legend.testbackend.TestBackends;
+import com.legend.testing.Runfile;
+import org.junit.jupiter.api.Test;
+
+import java.lang.reflect.Method;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+
+/** TEMPORARY PROBE, never committed: the island's Sharpe and the documents' slow examples, their SQL per dialect. */
+class TsSqlProbe2Test {
+    static void collect(ExecutionPlan.Node n, List<String> out) {
+        switch (n) {
+            case ExecutionPlan.Sequence s -> s.steps().forEach(x -> collect(x, out));
+            case ExecutionPlan.TdsResult t -> out.add(t.sql().statement());
+            case ExecutionPlan.Effect e -> out.add(e.sql().statement());
+            case ExecutionPlan.Update u -> out.add(u.sql().statement());
+            case ExecutionPlan.Check k -> out.add(k.sql().statement());
+            default -> out.add("-- node " + n.getClass().getSimpleName());
+        }
+    }
+
+    static final String SHARPE = "|#TS{SELECT CLOSE AS c, sharpe_ratio(CLOSE, 3) AS s,"
+            + " volatility(CLOSE, w => 3, type => 'simple') AS v, sharpe_ratio(CLOSE, all) AS sa,"
+            + " volatility(CLOSE, w => all, type => 'simple') AS va, sharpe_ratio(CLOSE, w => 4, r => 1) AS sr,"
+            + " volatility(CLOSE, w => 4, type => 'simple', r => 0) AS vr FROM PRICES ON DAY BY SYMBOL}#";
+
+    @Test
+    void print() throws Exception {
+        Path dir = Path.of(System.getProperty("probe.out"));
+        Files.createDirectories(dir);
+        Method island = TsIslandTest.class.getDeclaredMethod("model", TestBackend.class, boolean.class);
+        island.setAccessible(true);
+        Method docs = TsDocumentsTest.class.getDeclaredMethod("model", TestBackend.class);
+        docs.setAccessible(true);
+        Method examples = TsDocumentsTest.class.getDeclaredMethod("examples", Path.class);
+        examples.setAccessible(true);
+        @SuppressWarnings("unchecked")
+        Map<String, String> ex = (Map<String, String>) examples.invoke(null, Runfile.property("ts.examples"));
+        for (String b : List.of("duckdb", "snowflake")) {
+            TestBackend backend = b.equals("duckdb") ? TestBackends.platform() : TestBackends.named(b);
+            ModelContext im = Compiler.compileModel((String) island.invoke(null, backend, true));
+            write(dir, b + "__island_sharpe.sql", Compiler.query(im, SHARPE).executionPlan("ts::RT"));
+            ModelContext dm = Compiler.compileModel((String) docs.invoke(null, backend));
+            for (var e : ex.entrySet()) {
+                try {
+                    write(dir, b + "__doc_" + e.getKey() + ".sql", Compiler.query(dm, "|#TS{" + e.getValue() + "}#").executionPlan("docs::RT"));
+                } catch (Exception x) {
+                    Files.writeString(dir.resolve(b + "__doc_" + e.getKey() + ".err"), String.valueOf(x.getMessage()));
+                }
+            }
+        }
+    }
+
+    static void write(Path dir, String name, ExecutionPlan plan) throws Exception {
+        List<String> out = new ArrayList<>();
+        collect(plan.root(), out);
+        Files.writeString(dir.resolve(name), String.join(";\n\n", out));
+    }
+}

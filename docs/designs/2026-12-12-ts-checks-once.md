@@ -3,8 +3,11 @@
 **Signed off:** the user, 2026-12-12: "Yes audit, yes design, yes check add" (the first draft). Revised twice the same
 day: after its audit (the check before FILTER; who decides is not the translator), then, on the user's question
 "Shouldn't this be an optimization pass in the compiler pipeline?", to two lowering passes with no library change,
-measured below. **Parked** (the user, 2026-12-12: "how do we wrap this up for real"): the remaining gain is modest
-after #260 and #264; this revision awaits the user's word before any work.
+measured below. This revision signed off: the user, 2026-12-12: "Do the rest of the work measured so we don't go off
+script" and "What's missing from design A signoff thought we went through that 3 times" (it had been parked by its
+author, not by the user, when the remaining gain measured modest after #260 and #264). Built as two PRs, each
+measured on Snowflake before and after, in the order of the lean SQL program's plan
+(`docs/records/ts-lean-finish-2026-12-13/PLAN.md`).
 
 ## The problem
 
@@ -75,7 +78,7 @@ R8); only a later copy over the same rows reuses the first.
 | | gallery raises (215) | documents raises (29) | documents compile (EXPLAIN, best of 2) |
 |---|---|---|---|
 | today | 483 | 246 | 32.5 s |
-| checks of a count a key made 1 decided (a separate PR, no design: its check can never raise) | 482 | 97 | 31.2 s |
+| checks of a count a key made 1 decided (#271, merged: its check can never raise) | 482 | 97 | 31.2 s |
 | A2 | 376 | 81 | 29.6 s |
 | one check per line per statement (the stamp's target) | 249 | 62 | 28.1 s |
 
