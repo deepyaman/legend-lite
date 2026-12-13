@@ -44,18 +44,24 @@ Two costs dominate:
 - **The second tenet** (`docs/TENETS.md`). What is refused is Pure's to decide. Both changes here are in the library, in
   Pure; the translator and the lowering are unchanged.
 - **Design A** (`docs/designs/2026-12-12-ts-checks-once.md`). Its rule "nothing here answers where today it refuses, or
-  refuses where today it answers" is kept for the pairs. It is changed, on the user's word, for the order check's
-  placement (below).
+  refuses where today it answers" is kept, for both changes: only the order check's place changes, and the engines'
+  corner below is recorded, not newly allowed.
 
 ## The approach
 
 Two library changes in `projects/timeseries/model.pure`, one PR each, each measured on Snowflake before and after:
 
 1. **The order check, once a line.**
-   - `lines::untied` (and the forms that wrap a value in `lines::once` the same way) filters the line once:
+   - `lines::untied`, and the rows forms that wrap their answer the same way (each `rows_o` extend of
+     `timeseries::rows::*` in `projects/timeseries/model.pure`), filter the line once:
      `filter(r | lines::once($r.n))`, on the line's own rows, after n is counted. Today it wraps each value instead.
    - A filter that holds the check never drops a row: it is TRUE or it raises. So every answer is the same, and the
      refusal keeps its words.
+   - **A recorded hazard, answered by measuring first.** The comment above `lines::untied` says the check is "never a
+     filter of its own": on 2026-11-06 such a filter made H2's planner nest it exponentially, and `ts_island_test` ran
+     out of memory. The lowering has changed much since. The first PR measures it again before anything else
+     (`ts_island_test` on H2, its memory and time against main); if the hazard still holds, the PR stops and the design
+     comes back to the user, rather than departing from it. The PR rewrites that comment to what is then true.
    - **Where it refuses: the same inputs as today, in SQL's terms and in the engines'.** In SQL's own terms every row
      of a derived table is computed, so today's check, in each value of the line's select, raises on exactly the
      inputs a check in the line's filter raises on: a line with several rows on one date (S149's wording).
@@ -68,7 +74,8 @@ Two library changes in `projects/timeseries/model.pure`, one PR each, each measu
        the filter's placement would make the refusal engine-independent; that was wrong, and is withdrawn.
      - So the refusal is where it is today: on every database wherever a row of the line reaches the answer; in the
        one corner where no row can (another line it meets is empty, so the answer is empty) an engine may answer
-       the empty answer instead, today and after. The first PR writes that corner into the plan's findings. Making it the
+       the empty answer instead, today and after. The first PR writes that corner into the plan's findings
+       (`docs/records/ts-lean-finish-2026-12-13/BURNDOWN.md`). Making it the
        same on every database needs the check outside the statement (a check statement of its own in the plan), a
        new mechanism and its own design, not this one.
    - The calendar windows, the whole-line figures and the per-point ones are not checked, as today.
@@ -79,7 +86,8 @@ Two library changes in `projects/timeseries/model.pure`, one PR each, each measu
    - The PR measures whether the lowering keeps `pa` and `pb` as columns read by name, and adds nothing if the plain
      change already reaches the hand version's shape.
 
-No new mechanism, no lowering pass, no change to the meeting check (D1, 0.02 s).
+No new mechanism, no lowering pass, no change to the meeting check (D1). The plan's C2 row names the meeting check
+too; it is left out because it costs 0.02 s (the table above), and the first PR corrects the plan's row to say so.
 
 ## What it will not do
 
@@ -94,19 +102,22 @@ No new mechanism, no lowering pass, no change to the meeting check (D1, 0.02 s).
 ## The proof
 
 - **Answers and refusals:** the #TS suites (`ts_documents_test`, `ts_island_test`, `ts_adversarial_test`,
-  `ts_gsquant_parity_test`, `timeseries_library_test`), the replay's targets, the corpus, and the gallery's 216 statements
+  `ts_gsquant_parity_test`, `timeseries_library_test`), the replay's targets, the corpus, and the gallery's 215 statements
   compared row by row on DuckDB.
 - **The refusal where it stands:** a test of each checked word over a line with a duplicate date that reaches the
-  answer, refused with S149's words on every in-process database, before and after.
+  answer, refused with S149's words on every in-process database, before and after. Also a duplicate date where the
+  other line has no row but later dates meet (the duplicate still feeds later rows' lag and returns): if an engine
+  skips it, before or after, the corner in the plan is widened to say so.
 - **The target:** Snowflake's compile of every statement whose SQL changes, side by side against main, best of 5, with
   nothing slower beyond the noise. The burndown's targets (`docs/records/ts-lean-finish-2026-12-13/BURNDOWN.md`):
-  lead_lag A and B within 2 times their hand versions (0.86 s, 0.74 s); the correlation family down by most of
-  each statement's order-check ablation (removing the check entirely would save 20.1 s across the burndown's
-  statements; the hand versions make the same checks at the line's level for 0.04 to 0.21 s each).
+  lead_lag A and B within 2 times their hand versions (targets 0.86 s and 0.74 s); the correlation family down by
+  most of each statement's order-check ablation (removing the check entirely would save 19.5 s across the burndown's
+  44 statements; the hand versions make the same checks at the line's level for 0.04 to 0.21 s each).
 - **The tile:** `//datacube:bundle_budget_test` (the library's text is in the tile).
 
 ## Tier and landing
 
 Tier 2 (the library is product code under the #TS tile's budget). Two PRs, the order check then the pairs. Each is
-audited at an effort proportional to it, with `run-cloud` on its final commit, and the register row S149 is amended in
-the first.
+audited at an effort proportional to it, with `run-cloud` on its final commit. The first amends the register row S149:
+its mechanism text (the check once a line, in the line's own filter) and the engines' corner (an empty answer where
+another line is empty, today and after).
