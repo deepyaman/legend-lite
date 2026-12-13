@@ -27,8 +27,8 @@ evidence in The proof, step 2: "Yes"
   That rule is about credentials that open something. This key is deliberately public, so committing it is the
   exception this design rules (both texts are amended to say so: Tier and landing).
 - The simple nightly's security review (`docs/records/ci-clean-sheet-2026-12-07/NIGHTLY-SIMPLE.md`, item 7, 2026-12-09):
-  the cloud lanes' test logs are not uploaded as artifacts, because "a cloud test's log may hold what its credentials
-  let it see". And the user, the same day: "Yes of course we should cache everything on PR", so the cloud tests'
+  the cloud lanes' test logs are no longer uploaded as artifacts. The reason, in `gates-run.yml`'s comment on that step
+  (and `tools/ci/bep.py`): "a cloud test's log may hold what its credentials let it see". And the user, the same day: "Yes of course we should cache everything on PR", so the cloud tests'
   results are in the cache. A public read key makes those cached logs readable; The proof, step 2, is the evidence
   on which the user kept them cached.
 
@@ -85,22 +85,34 @@ decides who writes the action cache, never who reads. Only our CI writes, as tod
    forced on, and the upload must be refused. It builds a target CI has built, which must hit the cache, and it tries
    the remote downloader. The temporary secret is deleted afterwards.
 2. **No secret is in the cache (done, 2026-12-13).**
-   - **Which tests could hold one.** Only the cloud PCT tests are given a credential, as a file path (`env_inherit` of
-     `LEGENDLITE_PCT_CLOUD_PROPERTIES`, `pct/BUILD.bazel`), so no value is in an action's key. Core's cloud probes
-     (`core/BUILD.bazel`) are `external` and `local`, never cached. No other test inherits a variable or is given a
-     secret by `gates-run.yml`.
+   - **Which tests could hold one.** Two groups of cached tests are given a credential, as a file path (`env_inherit`
+     of `LEGENDLITE_PCT_CLOUD_PROPERTIES`), so no value is in an action's key:
+     - the cloud PCT tests (`pct/BUILD.bazel`);
+     - Snowflake's time-series tests (`core/BUILD.bazel`): `ts_island_snowflake_test`,
+       `ts_replay_snowflake_test_part0` to `3`, `ts_ewma_forms_snowflake_test` and `ts_documents_snowflake_test`, run
+       in the `cloud_snowflake_ts_island` and `cloud_snowflake_ts_replay` jobs.
+
+     Core's cloud probes are `external` and `local`, never cached. No other test inherits a variable or is given a
+     secret by `gates-run.yml`. Both groups log in through the same code (`CloudBackend`'s `open` and `openSystem`):
+     the URL and the driver's properties from the file, nothing printed.
    - **What a cloud test's log holds.** A cloud test flaked on 2026-12-13 (`//pct:pct_bigquery_grammar`, job
      150937737493), so CI printed its whole 2,920-line log. It holds each Pure expression the suite runs, the PCT
      suite's own test models, library warnings, and on failure the database's error, here with the BigQuery project's
      ID. The account coordinates (the Snowflake account, the Databricks host and warehouse, the BigQuery project) are
      already committed (`tools/cloud-lane-credentials.sh`, `BigQuery.java`).
+   - **What a time-series test's log holds,** read from the code only: no such log has been printed (each passed in
+     the three nights). Their reports name each series or example, its answer from the tables the test seeds itself,
+     and the statement's text from the repository, with counts and timings; the island test also prints a workspace
+     it could not drop, with the driver's message.
    - **No credential is printed.** The credentials reach only the drivers' logins; URLs carry none, and the runtime
      names them by reference (`'databricks.token'`). `tools/cloud-lane-credentials.sh` masks every secret value in CI,
      so a printed one would read `***`. In the 45 cloud jobs of the three nights 48939972720, 48989122890 and
-     49068915948, `***` appears only in GitHub's own lines listing a step's secrets, never in Bazel's or a test's
-     output.
+     49068915948 (the time-series jobs and the known-red BigQuery job among them), `***` appears only in GitHub's own
+     lines listing a step's secrets, never in Bazel's or a test's output. That search sees only what a job prints:
+     a passing test's log is not printed, so it shows little about passing tests.
    - **A failure is never cached.** Bazel uploads only passing results, so a login failure, the one place a driver
-     could echo a credential, never reaches the cache.
+     could echo a credential, never reaches the cache. A flaky test's failed first attempt is the exception unproven:
+     whether its log reaches the cache with the passing attempt's result.
    - **Kept cached** (the user, 2026-12-13: "Yes"). What stays unproven is that no third-party driver prints a
      credential while a test passes.
 3. **The PR's own CI** passes on the same-repo write path.
