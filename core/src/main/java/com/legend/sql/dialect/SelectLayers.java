@@ -71,7 +71,63 @@ final class SelectLayers extends SqlRewriter {
     @Override
     protected SqlQuery select(SqlSelect s) {
         SqlSelect out = laidOut(s, bareLabel);
+        if (out == null && s.qualify() != null && s.where() == null) {
+            out = checkedWhereItsReadsAre(s, bareLabel);
+        }
         return out == null ? s : out;
+    }
+
+    /**
+     * A chain's top whose QUALIFY only checks ({@link #checksOnly}: TRUE or a raise on every row, a window in its
+     * condition -- the #TS library's check once a line, where the line is the statement's whole value, the outermost
+     * word's), laid out as though the check were its WHERE: the check's window is a value of the level its reads allow
+     * and the check a WHERE above it, never at the top over every column the statement computes (the plan's step C2,
+     * 2026-12-13: Snowflake compiled excess D 1.80 s with the check at the top, 0.79 s without it). Exact: the check drops
+     * no row, so every level of the chain holds the top's rows, and the window counts the same rows at any of them. Its
+     * ORDER BY is kept, each key one of the top's columns read by its name; null where it is anything else, or where the
+     * chain does not lay out.
+     */
+    private static @Nullable SqlSelect checkedWhereItsReadsAre(SqlSelect top,
+            java.util.function.UnaryOperator<String> bareLabel) {
+        SqlExpr check = top.qualify();
+        if (check == null || !checksOnly(check) || top.distinct() || !top.groupBy().isEmpty() || top.having() != null
+                || top.limit() != null || top.offset() != null) {
+            return null;
+        }
+        List<String> keyNames = new ArrayList<>();
+        for (SqlSelect.SortKey k : top.orderBy()) {
+            String name = null;
+            for (SqlSelect.Projection p : top.projections()) {
+                if (p.expr().equals(k.expr())) {
+                    name = p.outputName();
+                    break;
+                }
+            }
+            if (name == null) {
+                return null;
+            }
+            keyNames.add(name);
+        }
+        SqlSelect laid = laidOut(top.withQualify(null).withOrderBy(List.of()).withWhere(check), bareLabel);
+        if (laid == null) {
+            return null;
+        }
+        List<SqlSelect.SortKey> keys = new ArrayList<>();
+        for (int i = 0; i < keyNames.size(); i++) {
+            SqlExpr e = null;
+            for (SqlSelect.Projection p : laid.projections()) {
+                if (keyNames.get(i).equals(p.outputName())) {
+                    e = p.expr();
+                    break;
+                }
+            }
+            if (e == null) {
+                return null;
+            }
+            SqlSelect.SortKey k = top.orderBy().get(i);
+            keys.add(new SqlSelect.SortKey(e, k.ascending(), k.nullOrder(), k.outputName()));
+        }
+        return keys.isEmpty() ? laid : laid.withOrderBy(keys);
     }
 
     /** One value of the chain. */
