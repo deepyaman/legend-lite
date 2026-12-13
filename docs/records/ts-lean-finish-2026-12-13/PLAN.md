@@ -41,8 +41,8 @@ measurement on its final commit.
 | # | step | what it changes | its target | PR | measured after |
 |---|---|---|---|---|---|
 | 1 | rows forms for `volatility` and `sharpe_ratio` | the library (each word's rows form, as its line form answers) | the island's Sharpe 7.7 s toward 1 s; spec-15, spec-16 down | #277 | the ramps only (below), and the lowering's `NullGuards.leanAll`. Measured on the final commit against main, every statement whose SQL changed, side by side, best of 5: the island's Sharpe 7.81 s to 4.55 s, ramp C 2.52 s to 0.99 s, ramp B 0.81 s to 0.35 s. No other statement's SQL changes (spec-15 and spec-16 among them), so none is slower |
-| 2 | the pairs trade | the lowering: a value its own condition makes known, read once (planned as the words spec-13 and guide-13 read without a rows form, or that recompute one regression; the cost was found in the lowering, a general pass under the lean SQL design's "write no SQL that changes nothing", 2026-12-13) | spec-13 11.0 s and guide-13 5.5 s toward 2 s | #278 | the lowering's KnownConditions (below). Against main with step 1, every changed statement side by side, best of 5: the documents' 17 changed 23.4 s to 18.9 s (spec-13 10.73 s to 7.83 s, the bounded pass's own run, #278's audit; guide-13 5.46 s to 4.65 s, spec-15 3.37 s to 2.85 s, measured before the bounds on SQL the bounds left unchanged), the gallery's 14 9.56 s to 9.08 s, the island's Sharpe 4.51 s to 4.31 s; none slower. The target's 2 s is not reached: the z-score itself (the calendar window's statistics over the regression's residual) is the next cost |
-| 3 | design A, A1 | the lowering: a checked value written once, read by name | the documents down; the gallery's raises down | | |
+| 2 | the pairs trade | the lowering: a value its own condition makes known, read once (planned as the words spec-13 and guide-13 read without a rows form, or that recompute one regression; the cost was found in the lowering, a general pass under the lean SQL design's "write no SQL that changes nothing", 2026-12-13) | spec-13 11.0 s and guide-13 5.5 s toward 2 s | #278 | the lowering's KnownConditions (below). Against main with step 1, every changed statement side by side, best of 5: the documents' 17 changed 23.3 s to 18.9 s (spec-13 10.73 s to 7.83 s, the bounded pass's own run, #278's audit; guide-13 5.46 s to 4.65 s, spec-15 3.37 s to 2.85 s, measured before the bounds on SQL the bounds left unchanged), the gallery's 14 9.56 s to 9.08 s, the island's Sharpe 4.51 s to 4.31 s; none slower. The target's 2 s is not reached: the z-score itself (the calendar window's statistics over the regression's residual) is the next cost |
+| 3 | design A, A1 | the lowering: a checked value written once, read by name | the documents down; the gallery's raises down | not merged (the code: branch `claude/ts-checks-once-a1`) | against main with step 1 (before step 2), every changed statement side by side, best of 5, the slower ones again at best of 7: the gallery's 124 changed 31.5 s to 31.3 s, the documents' 23 changed 26.6 s to 24.7 s (spec-13 11.0 s to 9.0 s), the island's Sharpe 4.4 s to 3.5 s; ramp C -40%, product_streaks A -51%. One slower, spec-02 135 ms to 153 ms (+13%, in two runs): not merged, the finding below |
 | 4 | design A, A2 | the lowering: a passed key check establishes the key | the documents down by the prototype's share (32.5 s to 28.1 s at 98570429ad: 14%) from the baseline's 33.1 | | |
 | 5 | the gallery's tail | each statement over 1 s (22, 48 s in all), word by word, against a hand-written version where one exists (ramp C: 0.4 s) | each within 3 times its hand version, or the reason written here | | |
 | 6 | the written-out-size guard | `//core:lean_sql_baseline_test` measures the #TS statements' MIR, shrink-only | holds every step above | | |
@@ -79,6 +79,19 @@ row's own values and draws nothing (#278's audit: two `random()`s are two draws)
 FALSE ended the AND before a division by zero that its NULL lets the database read, on H2 even after it). Applied also to WHEREs and checks, the second made two_grids C 2.0 s to 4.0 s and
 guide-14 0.40 s to 0.98 s (Snowflake plans by those null tests), though spec-16 went from 3.0 s to 0.7 s: so it is
 kept to value CASEs, and spec-16's gain is a finding for later.
+
+**Step 3 (2026-12-13).** A1 (`Fold.Budget.spend`: a column that holds a raise is moved by its first write but never
+written a second time; `Fold.overCopied` likewise for a rule's copies) is measured and not merged. Two things found:
+- Behind A1's extra level a square root's check stayed: `Definitions` stopped at a select's star, so NonNegative and
+  KeyedCounts found no definition under it (ramp B 0.33 s to 0.54 s). Following one star to its source fixed it; the
+  change is on the branch, a candidate on its own.
+- spec-02 is slower (135 ms to 153 ms): in its union of each value's points, A1 isolates a checked average that no
+  reader there reads, and a column holding a raise is never dropped, so the average and its windows are computed
+  there for nothing. On main the average is written into its readers, and a later simplification of the reader drops
+  it with its check (the check stays where the value itself is read). Without `overCopied`'s hook spec-02's SQL is
+  the same, so the cause is `spend`'s refusal, which cannot know the column ends unread. A1 needs either that
+  knowledge (refuse the second write only where the column is read after the final passes) or a way to drop an
+  isolated check its readers no longer need; both are new mechanisms, for the user's word.
 
 ## Method
 
