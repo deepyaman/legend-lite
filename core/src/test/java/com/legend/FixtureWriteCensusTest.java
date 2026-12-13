@@ -161,6 +161,10 @@ class FixtureWriteCensusTest {
             Map.entry("core/src/test/java/com/legend/lowering/CorrelatedComputedColumnTest.java", 1),
             Map.entry("core/src/test/java/com/legend/lowering/GroupByAverageMappingTest.java", 2),
             Map.entry("core/src/test/java/com/legend/lowering/JoinTortureTest.java", 8),
+            // 2026-12-13, PR #278's audit (KnownConditions' bounds, the lean SQL's finishing plan, step 2): the island's
+            // EMP table on every in-process database (one INSERT, as ScaleCostsDuckDbTest's), where an answer turned
+            // into an error on one database only; no model's data says a division's zero in one row
+            Map.entry("core/src/test/java/com/legend/lowering/KnownConditionsTest.java", 1),
             Map.entry("core/src/test/java/com/legend/lowering/LowerRelationDuckDbTest.java", 20),
             Map.entry("core/src/test/java/com/legend/lowering/NullSemanticsTest.java", 2),
             Map.entry("core/src/test/java/com/legend/lowering/OptionalCollectionNullDropTest.java", 2),
