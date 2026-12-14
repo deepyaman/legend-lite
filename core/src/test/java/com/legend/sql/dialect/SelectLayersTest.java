@@ -278,6 +278,54 @@ class SelectLayersTest {
         assertTrue(sql.lastIndexOf("> 30") > sql.lastIndexOf("AVG("), "the filter above the window: " + sql);
         assertEquals(answer("SELECT SYMBOL, DAY, b FROM (SELECT SYMBOL, DAY, AVG(CLOSE) OVER (PARTITION BY SYMBOL"
                 + " ORDER BY DAY) * 2 AS b FROM PRICES) WHERE b > 30 ORDER BY DAY"), answer(sql), sql);
+        // the ORDER BY kept: the rows come back by DAY
+        List<String> days = column(sql, 2);
+        List<String> sorted = new ArrayList<>(days);
+        sorted.sort(null);
+        assertEquals(sorted, days, sql);
+    }
+
+    /** Column {@code i} of {@code sql}'s rows over the small PRICES, in the order the database returns them. */
+    private static List<String> column(String sql, int i) throws SQLException {
+        List<String> out = new ArrayList<>();
+        for (String row : answer(sql, false)) {
+            out.add(row.split("\\|", -1)[i - 1]);
+        }
+        return out;
+    }
+
+    @Test
+    void aTopFilterThatIsAColumnIsReadAsTheColumn() throws SQLException {
+        // a Boolean column read as the answer's filter beside the check (#289's third audit): read as the column the
+        // chain carries up, never its expression written again at the top -- the bottom's t0.FLAG is out of scope
+        // there, and a window's call is no WHERE's
+        SqlExpr flagAll = new SqlExpr.WindowCall(new SqlAgg.Reducer(SqlAgg.Fn.BOOL_AND, List.of(col("t0", "FLAG")),
+                false, List.of()), List.of(col("t0", "SYMBOL")), List.of(), null);
+        SqlSelect l1 = level(PRICES, as(col("t0", "SYMBOL"), "SYMBOL"), as(col("t0", "DAY"), "DAY"),
+                as(col("t0", "CLOSE"), "CLOSE"), as(col("t0", "FLAG"), "FLAG"), as(flagAll, "w"),
+                as(over("t0", avg(col("t0", "CLOSE"))), "a"));
+        SqlSelect l2 = level(below(l1, "t1"), as(col("t1", "SYMBOL"), "SYMBOL"), as(col("t1", "DAY"), "DAY"),
+                as(col("t1", "CLOSE"), "CLOSE"), as(col("t1", "FLAG"), "FLAG"), as(col("t1", "w"), "w"),
+                as(SqlExpr.Call.of(SqlFn.TIMES, col("t1", "a"), new SqlExpr.IntLit(2)), "b"));
+        SqlExpr count = new SqlExpr.WindowCall(new SqlAgg.Reducer(SqlAgg.Fn.COUNT, List.of(col("t2", "CLOSE")), false,
+                List.of()), List.of(col("t2", "SYMBOL"), col("t2", "DAY")), List.of(), null);
+        SqlExpr checked = new SqlExpr.Case(List.of(new SqlExpr.Case.When(SqlExpr.Call.of(SqlFn.GREATER, count,
+                new SqlExpr.IntLit(100)), SqlExpr.Call.of(SqlFn.ERROR, new SqlExpr.RaiseText(
+                        com.legend.sql.RaiseKind.DIVIDE_BY_ZERO, List.of())))), new SqlExpr.BoolLit(true),
+                SqlExpr.Reason.RAISE);
+        for (String flag : List.of("FLAG", "w")) {
+            SqlSelect top = level(below(l2, "t2"), as(col("t2", "SYMBOL"), "SYMBOL"), as(col("t2", "DAY"), "DAY"),
+                    as(col("t2", "b"), "b")).withQualify(SqlExpr.Call.of(SqlFn.AND, checked, col("t2", flag)));
+            SqlQuery out = new SelectLayers(java.util.function.UnaryOperator.identity()).rewriteRoot(top);
+            assertTrue(levels(out).stream().allMatch(l -> l.qualify() == null), "no QUALIFY");
+            String sql = new DuckDb().render(out);
+            assertEquals(1, sql.split("> 100", -1).length - 1, "the check once: " + sql);
+            assertEquals(flag.equals("w") ? 1 : 0, sql.split("BOOL_AND\\(", -1).length - 1, "the window: " + sql);
+            String filter = flag.equals("FLAG") ? "FLAG" : "BOOL_AND(FLAG) OVER (PARTITION BY SYMBOL)";
+            assertEquals(answer("SELECT SYMBOL, DAY, b FROM (SELECT SYMBOL, DAY, " + filter + " AS f, AVG(CLOSE)"
+                    + " OVER (PARTITION BY SYMBOL ORDER BY DAY) * 2 AS b FROM PRICES) WHERE f"), answer(sql),
+                    flag + ": " + sql);
+        }
     }
 
     @Test
@@ -295,11 +343,17 @@ class SelectLayersTest {
 
     /** {@code sql}'s rows over a small PRICES, sorted, each a line. */
     private static List<String> answer(String sql) throws SQLException {
+        return answer(sql, true);
+    }
+
+    /** {@code sql}'s rows over a small PRICES, each a line, sorted where {@code sort}. */
+    private static List<String> answer(String sql, boolean sort) throws SQLException {
         try (Connection c = DriverManager.getConnection("jdbc:duckdb:"); Statement s = c.createStatement()) {
-            s.execute("CREATE TABLE PRICES (SYMBOL VARCHAR, DAY DATE, CLOSE DOUBLE)");
-            s.execute("INSERT INTO PRICES VALUES ('A', DATE '2024-01-01', 10), ('A', DATE '2024-01-02', 11),"
-                    + " ('A', DATE '2024-01-03', 13), ('A', DATE '2024-01-04', 12), ('B', DATE '2024-01-01', 50),"
-                    + " ('B', DATE '2024-01-02', 48), ('B', DATE '2024-01-03', 51)");
+            s.execute("CREATE TABLE PRICES (SYMBOL VARCHAR, DAY DATE, CLOSE DOUBLE, FLAG BOOLEAN)");
+            s.execute("INSERT INTO PRICES VALUES ('A', DATE '2024-01-01', 10, TRUE), ('A', DATE '2024-01-02', 11,"
+                    + " FALSE), ('A', DATE '2024-01-03', 13, TRUE), ('A', DATE '2024-01-04', 12, TRUE),"
+                    + " ('B', DATE '2024-01-01', 50, TRUE), ('B', DATE '2024-01-02', 48, TRUE),"
+                    + " ('B', DATE '2024-01-03', 51, TRUE)");
             List<String> rows = new ArrayList<>();
             try (ResultSet r = s.executeQuery(sql)) {
                 int n = r.getMetaData().getColumnCount();
@@ -313,7 +367,9 @@ class SelectLayersTest {
                     rows.add(b.toString());
                 }
             }
-            rows.sort(null);
+            if (sort) {
+                rows.sort(null);
+            }
             assertTrue(!rows.isEmpty(), sql);
             return rows;
         }

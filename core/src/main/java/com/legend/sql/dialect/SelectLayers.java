@@ -47,7 +47,10 @@ import java.util.Set;
  * interval) is a column of its level, read or not, computed on every row as before -- written into a reader's branch
  * too, it is evaluated there besides; every read is a qualified column of the level below (no star, no subquery).
  * Written again only for a chain with windows, where it has fewer levels than it had and no more than twice its
- * nodes. Not on the engine-text printers.
+ * nodes. One more shape, a chain's top whose QUALIFY holds a check beside its other filters (at any depth: every
+ * select is a top; the plan's step C2, 2026-12-13), is laid out with its check read as a WHERE and those filters as
+ * its WHERE above every window, its ORDER BY kept, at as many levels as it had: what it saves is the check's window
+ * over every column the statement computes ({@link #checkedWhereItsReadsAre}). Not on the engine-text printers.
  */
 final class SelectLayers extends SqlRewriter {
 
@@ -78,14 +81,16 @@ final class SelectLayers extends SqlRewriter {
     }
 
     /**
-     * A chain's top whose QUALIFY only checks ({@link #checksOnly}: TRUE or a raise on every row, a window in its
+     * A chain's top whose QUALIFY holds a check ({@link #checksOnly}: TRUE or a raise on every row, a window in its
      * condition -- the #TS library's check once a line, where the line is the statement's whole value, the outermost
-     * word's), laid out as though the check were its WHERE: the check's window is a value of the level its reads allow
-     * and the check a WHERE above it, never at the top over every column the statement computes (the plan's step C2,
-     * 2026-12-13: Snowflake compiled excess D 1.80 s with the check at the top, 0.79 s without it). Exact: the check drops
-     * no row, so every level of the chain holds the top's rows, and the window counts the same rows at any of them. Its
-     * ORDER BY is kept, each key one of the top's columns read by its name; null where it is anything else, or where the
-     * chain does not lay out.
+     * word's) and other filters that read no window (the answer's own), laid out as though the check were its WHERE:
+     * the check's window is a value of the level its reads allow and the check a WHERE above it, never at the top over
+     * every column the statement computes; each other filter stays the top's, a WHERE above every window the chain
+     * computes (the plan's step C2, 2026-12-13: Snowflake compiled excess D in 1.77 s with the check at the top, 1.61 s
+     * with only that check removed). Exact: the check drops no row, so every level of the chain holds the top's rows,
+     * and the window counts the same rows at any of them; the other filters run where they ran, after every window.
+     * Its ORDER BY is kept, each key one of the top's columns read by its name; null where it is anything else, or
+     * where the chain does not lay out. Any select's QUALIFY is a top's here, at any depth of the statement.
      */
     private static @Nullable SqlSelect checkedWhereItsReadsAre(SqlSelect top,
             java.util.function.UnaryOperator<String> bareLabel) {
@@ -180,7 +185,9 @@ final class SelectLayers extends SqlRewriter {
         }
     }
 
-    /** {@code top} and the chain below it laid out again, or null where it is not a chain or has no fewer levels. */
+    /** {@code top} and the chain below it laid out again, or null where it is not a chain or has no fewer levels
+     *  ({@code topChecked}, a top whose QUALIFY {@link #checkedWhereItsReadsAre} reads as its WHERE: no more levels,
+     *  an equal number allowed). */
     private static @Nullable SqlSelect laidOut(SqlSelect top, java.util.function.UnaryOperator<String> bareLabel,
             boolean topChecked) {
         // the chain, top first: levels each over the next as its one subselect, keeping its rows
@@ -329,7 +336,9 @@ final class SelectLayers extends SqlRewriter {
             }
         }
         // written again only where it has fewer levels (W4, 2026-11-06: laying out a chain of as many levels for its
-        // windows alone was tried and dropped -- one such shape ran H2's planner out of heap)
+        // windows alone was tried and dropped -- one such shape ran H2's planner out of heap); a checked top at as
+        // many levels too, which takes the check's window off the statement's top (C2, 2026-12-13: H2 takes this path
+        // too, lite's H2 writing QUALIFY; #289's third audit saw the island's heap at 193 to 217 MB of 512)
         if (topChecked ? levels > chain.size() : levels >= chain.size()) {
             return null;
         }
@@ -340,8 +349,14 @@ final class SelectLayers extends SqlRewriter {
         for (Def d : checks) {
             computeAt(d, Math.max(1, d.level), defs);
         }
+        // a filter that is a value of the chain (a column of the bottom's source, a window, a value of its own) is
+        // read as that value's column, never written again at the top: its expression reads the levels below
         for (Def d : topFilters) {
-            computeAt(d, levels, defs);
+            if (readAsAColumn(d, levels)) {
+                read(d, levels, defs);
+            } else {
+                computeAt(d, levels, defs);
+            }
         }
         // which values are columns, and up to which level each is carried
         for (Def d : tops) {
@@ -418,7 +433,7 @@ final class SelectLayers extends SqlRewriter {
             }
             if (k == levels) {
                 for (Def d : topFilters) {
-                    SqlExpr c = write(d, k, alias, defs);
+                    SqlExpr c = readAsAColumn(d, levels) ? columnOf(d, alias) : write(d, k, alias, defs);
                     levelWhere = levelWhere == null ? c : SqlExpr.Call.of(SqlFn.AND, levelWhere, c);
                 }
             }
@@ -680,6 +695,14 @@ final class SelectLayers extends SqlRewriter {
                 read(r, level, defs);
             }
         }
+    }
+
+    /** Whether the top's filter {@code d} is read at the top, {@code levels}, as the column of a value the chain
+     *  computes below it -- a column of the bottom's source, a window, a value of its own -- never its expression
+     *  written again there (a Boolean column read as the filter, #289's third audit: {@code t0.ACTIVE} written at the
+     *  top read a table out of scope; a window's call is no WHERE's). */
+    private static boolean readAsAColumn(Def d, int levels) {
+        return (d.base || d.own()) && Math.max(1, d.level) < levels;
     }
 
     /** {@code d} read as a column at {@code level}: computed at its own, carried up to it. */

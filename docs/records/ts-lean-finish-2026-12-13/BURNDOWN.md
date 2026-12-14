@@ -93,7 +93,7 @@ beyond it, is not merged; its finding is written here instead.
 | # | step | what it changes | its target |
 |---|---|---|---|
 | C1 | **the answer's not-null filter, on plain columns** | a general lowering pass. A filter `value IS NOT NULL` becomes the same condition over the value's inputs, passed up as plain columns: through a CASE's arms (a NULL arm is FALSE), an arithmetic's operands, and a quotient whose divisor can be neither zero nor NULL (a positive number literal in `greatest_ignore_nulls`). A check (a CASE whose condition raises) stays the CASE's condition, read before its arms, so it refuses on the same rows as now. It helps any query whose answer is filtered on a computed value | regression B ≤ 2.0 s, reversion B ≤ 3.0 s, correlation A down, none slower. spec-15 is the watch: taking its filter away made it 12 s slower |
-| C2 | **the order check once a line** | the library: the order check (D8) written once a line, in the line's own filter right after its rows a date are counted, not in each value; the lowering's chain of levels reads through a filter that only checks (`docs/designs/2026-12-13-ts-line-check-once.md`, signed off and amended on the user's word, 2026-12-13). The meeting check (D1) is left out: it costs 0.02 s. The refusal is where it was; the engines' corner (an empty answer where another line is empty) is as it was | lead_lag A and B ≤ 0.9 s; every other statement down by most of its `order` column |
+| C2 | **the order check once a line** | the library: the order check (D8) written once a line, in the line's own filter right after its rows a date are counted, not in each value; the lowering's chain of levels reads through a filter that only checks, and writes a QUALIFY's check where its reads are; `KeyedCounts` and `NotNullColumns` read a QUALIFY as they read a WHERE (`docs/designs/2026-12-13-ts-line-check-once.md`, signed off and amended twice on the user's word, 2026-12-13). The meeting check (D1) is left out: it costs 0.02 s. The refusal is where it was; the engines' corner (an empty answer where another line is empty) is as it was | lead_lag A and B ≤ 0.9 s; every other statement down by most of its `order` column |
 | C3 | **declared keys and NOT NULL columns** | keys are already in the product (S147, #271). The work: the two statements keys made slower (interpolate A, macd C); a paragraph telling Snowflake users that declaring a store's primary key lets lite leave out the checks it proves; reading DuckDB's catalog keys (the one catalog lite reads). NOT NULL is not measured yet: find whether a column the store declares NOT NULL reaches the lowering as never NULL. If the product doesn't already trust it, trusting it is a new difference from upstream where the data breaks the declaration (as S147 is for keys): a register row the user rules, before the work. The gallery's baseline stays without keys: it is the worst case, which is the honest one | the gallery's 35 over 0.5 s −30% with keys declared, and nothing slower |
 | C4 | **small general passes**, each measured on its own | a pair's masks computed below the windows (reversion B); a value computed twice, written once (macd C); a division's or a logarithm's check that reads its operand twice | each past the noise, or a finding |
 | C5 | **the documents' shapes** | findings, each with a proposal for the user: spec-15's realignment through unions and joins, and spec-16's every date computed when only the last is answered. Neither is a lowering pass | the proposals written and put to the user |
@@ -152,8 +152,10 @@ reads allow), and what the measurement found, each fixed:
 - `KeyedCounts` folds a keyed count in a QUALIFY too, and writes a QUALIFY left with no window as a WHERE (DuckDB refuses
   a QUALIFY without one);
 - `NotNullColumns` reads a QUALIFY as it reads a WHERE (reversion B had lost C1's gain, 2.9 s to 5.0 s);
-- `SelectLayers` writes the check of a statement's top QUALIFY where its reads are too, the QUALIFY's other filters
-  staying the top's WHERE above every window. The outermost word's line is the statement's whole value, and its check
+- `SelectLayers` writes the check of a chain's top QUALIFY (any select's, at any depth of the statement) where its
+  reads are too, the QUALIFY's other filters staying the top's WHERE above every window, each read as a column where
+  it is one of the chain's values (#289's third audit: a Boolean column written again at the top read a table out of
+  scope). The outermost word's line is the statement's whole value, and its check
   had been a window over everything the statement computes: measured with only that check removed, excess D 1.77 s
   against 1.61 s, total_return B 146 ms against 125 ms, reversion B 2.83 s against 1.85 s.
 
@@ -169,7 +171,7 @@ of 9 where a first run's figure moved past the noise):
   documents' 3% smaller and 63 to 43;
 - the answers unchanged: the 216 statements the gallery's comparison reads, row by row on DuckDB, and every #TS suite.
 
-Slower, and put to the user: **spec-02, +0.07 s** (158 ms to 232 ms here, +62% and +79% in two earlier runs). The answer's
+Slower, and accepted by the user (2026-12-13, "Yes, amend and merge"): **spec-02, +0.07 s** (158 ms to 232 ms here, +62% and +79% in two earlier runs). The answer's
 grid reads each line three times (its instruments, its periods, its values) and the check on the line's rows now runs in
 all three; a check in a value's column was dropped with the column by the two copies that do not read it. Without the
 two extra copies spec-02 is main's again (151 ms). Taking them out soundly needs a check read once a statement across
