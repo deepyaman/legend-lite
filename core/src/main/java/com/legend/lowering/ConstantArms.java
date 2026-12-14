@@ -56,10 +56,12 @@ final class ConstantArms {
         } else {
             return e;
         }
-        // every other arm NULL: the CASE's type is its one valued arm's own on every database (a NULL widens nothing),
-        // so it is that arm, whatever its type (the plan's C3, 2026-12-13: CASE WHEN TRUE THEN v END, a check a key
-        // decided, kept a level of interpolate A's statement)
-        if (kept.isEmpty() && othersNull(c, left)) {
+        // every other arm NULL, and the arm reads a column: the CASE's type is that arm's own on every database (a NULL
+        // widens nothing, and a column's type is its own wherever it stands), so it is that arm (the plan's C3: CASE
+        // WHEN TRUE THEN v END, a check a key decided, kept a level of interpolate A's statement). A literal is not
+        // folded here: its type is the database's choice where it stands (a bare 1 beside a SMALLINT is one, and
+        // 32767 + 1 overflows on DuckDB; #291's first audit), and a text's never is (foldable, below)
+        if (kept.isEmpty() && othersNull(c, left) && readsAColumn(left)) {
             return left;
         }
         com.legend.sql.SqlType was = sqlType(c.type());
@@ -93,7 +95,13 @@ final class ConstantArms {
                 || left instanceof SqlExpr.DecimalLit);
     }
 
-    /** Whether every arm of {@code c} but the one {@code left} is (by identity) is a NULL literal or absent. */
+    /** Whether {@code e} reads a column of its select's source (below a subquery's boundary, never). */
+    private static boolean readsAColumn(SqlExpr e) {
+        return e instanceof SqlExpr.Column || e.children().stream().anyMatch(ConstantArms::readsAColumn);
+    }
+
+    /** Whether every arm of {@code c} but the one {@code left} is (by identity) is a NULL literal: its ELSE among
+     *  them where it has one. */
     private static boolean othersNull(SqlExpr.Case c, SqlExpr left) {
         boolean seen = false;
         List<SqlExpr> arms = new ArrayList<>();

@@ -147,6 +147,22 @@ class KeyedCountsTest {
     }
 
     @Test
+    void aDecidedCaseOfALiteralKeepsTheLiteralsRules() {
+        // #291's first audit: only a value that reads a column is its decided CASE; a number's literal stays held at the
+        // CASE's type (a bare 1 beside a SMALLINT is one, and 32767 + 1 overflows on DuckDB), and a text's is not folded
+        SqlExpr one = ConstantArms.fold(new SqlExpr.Case(List.of(new SqlExpr.Case.When(new SqlExpr.BoolLit(true),
+                new SqlExpr.IntLit(1))), new SqlExpr.NullLit(), SqlExpr.Reason.OPERATOR));
+        assertEquals(false, one instanceof SqlExpr.IntLit, one.toString());
+        SqlExpr text = ConstantArms.fold(new SqlExpr.Case(List.of(new SqlExpr.Case.When(new SqlExpr.BoolLit(true),
+                new SqlExpr.StringLit("a"))), new SqlExpr.NullLit(), SqlExpr.Reason.OPERATOR));
+        assertEquals(true, text instanceof SqlExpr.Case, text.toString());
+        // a column under the decided CASE is the column
+        SqlExpr column = ConstantArms.fold(new SqlExpr.Case(List.of(new SqlExpr.Case.When(new SqlExpr.BoolLit(true),
+                col("t6", "c0"))), new SqlExpr.NullLit(), SqlExpr.Reason.OPERATOR));
+        assertEquals(col("t6", "c0"), column);
+    }
+
+    @Test
     void aCountOverTheWholeKeyIsOne() {
         assertEquals(true, folded(select(prices("t0"), null, col("t0", "date"),
                 count(col("t0", "symbol"), col("t0", "date")))));

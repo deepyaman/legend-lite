@@ -183,7 +183,7 @@ copies of a line, where an engine may skip a join's side: left as a finding. rev
 every gallery statement with and without PRIMARY KEY declared on the samples' natural keys (prices symbol and date,
 rates tenor and date, macro series and date, cash currency and date), side by side, best of 5, re-timed at best of 9
 where a first run moved past the noise:
-- keys now save 15%: the gallery's 215 went from 58.60 s to 50.09 s, the 32 statements over 0.5 s from 39.90 s to
+- keys now save 15% of Snowflake's compile time: the gallery's 215 went from 58.60 s to 50.09 s, the 32 statements over 0.5 s from 39.90 s to
   33.63 s (−16%). The target (−30% over the 35 over 0.5 s) is not met, and for a good reason: C1 and C2 now leave out
   for every store most of what only a key left out before. Unkeyed, those statements take 39.9 s, where they took
   38.8 s with keys at the baseline;
@@ -194,7 +194,9 @@ where a first run moved past the noise:
   `ConstantArms`), saves nothing measurable: the 23 statements it changes went from 12.30 s to 12.19 s keyed. Merged
   for its shorter SQL, on the user's word (2026-12-14: "Merge the shorter sql for sure"), past this page's rule: the
   keyed gallery's SQL is shorter in 24 statements on DuckDB, the unkeyed one's in 3 (ramp B and C: a `CASE WHEN TRUE`
-  around a value), and every answer is the same (the 216 statements on DuckDB, with keys and without);
+  around a value), and the gallery's answers are the same (the 216 statements its comparison reads on DuckDB, with
+  keys and without). Only a value that reads a column is folded so: a literal keeps its rules (a number held at the
+  CASE's type, a text never folded), as #291's first audit found a bare `1` beside a SMALLINT overflows on DuckDB;
 - NOT NULL is already trusted, so no new difference from upstream: a column the store declares NOT NULL or PRIMARY
   KEY is typed `[1]` (`compiler/element/StoreCompiler`), as legend-engine types it, and the lowering's not-null pass
   reads that (`lowering/NotNullColumns`). Snowflake enforces NOT NULL, though not a primary key;
