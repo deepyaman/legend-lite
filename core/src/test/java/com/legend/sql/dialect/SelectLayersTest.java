@@ -178,13 +178,182 @@ class SelectLayersTest {
         }
     }
 
+    /** {@code CASE WHEN t.n > 100 THEN <raise> ELSE otherwise END}: the #TS library's check once a line, which never
+     *  fires over {@link #answer}'s rows. */
+    private static SqlExpr check(String table, SqlExpr otherwise) {
+        return new SqlExpr.Case(List.of(new SqlExpr.Case.When(SqlExpr.Call.of(SqlFn.GREATER, col(table, "n"),
+                new SqlExpr.IntLit(100)), SqlExpr.Call.of(SqlFn.ERROR, new SqlExpr.RaiseText(
+                        com.legend.sql.RaiseKind.DIVIDE_BY_ZERO, List.of())))), otherwise, SqlExpr.Reason.RAISE);
+    }
+
+    /** Three levels: a running count and mean of CLOSE; the mean's double, under a WHERE {@code where}; the mean again. */
+    private static SqlSelect checkedWords(SqlExpr where) {
+        SqlSelect l1 = level(PRICES, as(col("t0", "SYMBOL"), "SYMBOL"), as(col("t0", "DAY"), "DAY"),
+                as(col("t0", "CLOSE"), "CLOSE"), as(over("t0", new SqlAgg.Reducer(SqlAgg.Fn.COUNT,
+                        List.of(col("t0", "CLOSE")), false, List.of())), "n"), as(over("t0", avg(col("t0", "CLOSE"))), "a"));
+        SqlSelect l2 = level(below(l1, "t1"), as(col("t1", "SYMBOL"), "SYMBOL"), as(col("t1", "DAY"), "DAY"),
+                as(col("t1", "CLOSE"), "CLOSE"), as(SqlExpr.Call.of(SqlFn.TIMES, col("t1", "a"),
+                        new SqlExpr.IntLit(2)), "b")).withWhere(where);
+        return level(below(l2, "t2"), as(col("t2", "SYMBOL"), "SYMBOL"), as(col("t2", "DAY"), "DAY"),
+                as(col("t2", "b"), "b"), as(over("t2", avg(col("t2", "CLOSE"))), "c"));
+    }
+
+    @Test
+    void aWhereThatOnlyChecksIsReadThroughAndWrittenAgainAsAWhere() throws SQLException {
+        // the plan's step C2 (2026-12-13): a WHERE each of whose conjuncts is TRUE or a raise keeps every row, so the
+        // chain reads through it -- the two means are one window -- and the check is written again as a WHERE of the
+        // level its reads allow, never a column (an unread column an engine may skip), once
+        SqlQuery out = new SelectLayers(java.util.function.UnaryOperator.identity())
+                .rewriteRoot(checkedWords(check("t1", new SqlExpr.BoolLit(true))));
+        List<SqlSelect> levels = levels(out);
+        assertEquals(2, levels.size(), "the count and the mean at the first level, the check over them at the second");
+        assertTrue(levels.get(0).where() != null && levels.get(1).where() == null, "the check a WHERE of the second");
+        for (SqlSelect level : levels) {
+            for (SqlSelect.Projection p : level.projections()) {
+                assertTrue(!(p.expr() instanceof SqlExpr.Case), "no column is the check: " + p.outputName());
+            }
+        }
+        String sql = new DuckDb().render(out);
+        assertEquals(1, sql.split("AVG\\(", -1).length - 1, "one window: " + sql);
+        assertEquals(1, sql.split("> 100", -1).length - 1, "the check once: " + sql);
+        assertEquals(answer("SELECT SYMBOL, DAY, AVG(CLOSE) OVER (PARTITION BY SYMBOL ORDER BY DAY) * 2 AS b,"
+                + " AVG(CLOSE) OVER (PARTITION BY SYMBOL ORDER BY DAY) AS c FROM PRICES"), answer(sql));
+    }
+
+    @Test
+    void aQualifyThatOnlyChecksAtTheTopIsWrittenWhereItsReadsAre() throws SQLException {
+        // the outermost word's check (the plan's step C2, 2026-12-13): a QUALIFY of the statement's top whose window
+        // counts each date's rows -- written again as a WHERE over that count, computed at the level of the columns it
+        // partitions by, never a window over the whole statement; its ORDER BY kept, by the column it sorts by
+        SqlSelect l1 = level(PRICES, as(col("t0", "SYMBOL"), "SYMBOL"), as(col("t0", "DAY"), "DAY"),
+                as(col("t0", "CLOSE"), "CLOSE"), as(over("t0", avg(col("t0", "CLOSE"))), "a"));
+        SqlSelect l2 = level(below(l1, "t1"), as(col("t1", "SYMBOL"), "SYMBOL"), as(col("t1", "DAY"), "DAY"),
+                as(col("t1", "CLOSE"), "CLOSE"), as(SqlExpr.Call.of(SqlFn.TIMES, col("t1", "a"), new SqlExpr.IntLit(2)), "b"));
+        SqlExpr count = new SqlExpr.WindowCall(new SqlAgg.Reducer(SqlAgg.Fn.COUNT, List.of(col("t2", "CLOSE")), false,
+                List.of()), List.of(col("t2", "SYMBOL"), col("t2", "DAY")), List.of(), null);
+        SqlExpr checked = new SqlExpr.Case(List.of(new SqlExpr.Case.When(SqlExpr.Call.of(SqlFn.GREATER, count,
+                new SqlExpr.IntLit(100)), SqlExpr.Call.of(SqlFn.ERROR, new SqlExpr.RaiseText(
+                        com.legend.sql.RaiseKind.DIVIDE_BY_ZERO, List.of())))), new SqlExpr.BoolLit(true),
+                SqlExpr.Reason.RAISE);
+        SqlSelect top = level(below(l2, "t2"), as(col("t2", "SYMBOL"), "SYMBOL"), as(col("t2", "DAY"), "DAY"),
+                as(col("t2", "b"), "b")).withQualify(checked)
+                .withOrderBy(List.of(SqlSelect.SortKey.asc(col("t2", "DAY"))));
+        SqlQuery out = new SelectLayers(java.util.function.UnaryOperator.identity()).rewriteRoot(top);
+        List<SqlSelect> levels = levels(out);
+        assertTrue(levels.stream().allMatch(l -> l.qualify() == null), "no QUALIFY");
+        assertTrue(levels.stream().anyMatch(l -> l.where() != null), "the check a WHERE");
+        assertEquals(1, levels.get(0).orderBy().size(), "the ORDER BY kept");
+        String sql = new DuckDb().render(out);
+        assertEquals(1, sql.split("> 100", -1).length - 1, "the check once: " + sql);
+        assertTrue(sql.indexOf("COUNT(") > sql.indexOf("FROM (") && sql.indexOf("COUNT(") < sql.indexOf("> 100"),
+                "the count a column of the level below the check: " + sql);
+        assertEquals(answer("SELECT SYMBOL, DAY, AVG(CLOSE) OVER (PARTITION BY SYMBOL ORDER BY DAY) * 2 AS b FROM PRICES"
+                + " ORDER BY DAY"), answer(sql));
+    }
+
+    @Test
+    void aTopQualifysFilterStaysAboveEveryWindowItsCheckGoesWhereItsReadsAre() throws SQLException {
+        // the answer's own filter beside the check in the top's QUALIFY (total_return B's, excess D's): the check is
+        // written where its reads are, the filter stays the top's, a WHERE above every window -- it drops rows the
+        // windows below read
+        SqlSelect l1 = level(PRICES, as(col("t0", "SYMBOL"), "SYMBOL"), as(col("t0", "DAY"), "DAY"),
+                as(col("t0", "CLOSE"), "CLOSE"), as(over("t0", avg(col("t0", "CLOSE"))), "a"));
+        SqlSelect l2 = level(below(l1, "t1"), as(col("t1", "SYMBOL"), "SYMBOL"), as(col("t1", "DAY"), "DAY"),
+                as(col("t1", "CLOSE"), "CLOSE"), as(SqlExpr.Call.of(SqlFn.TIMES, col("t1", "a"), new SqlExpr.IntLit(2)), "b"));
+        SqlExpr count = new SqlExpr.WindowCall(new SqlAgg.Reducer(SqlAgg.Fn.COUNT, List.of(col("t2", "CLOSE")), false,
+                List.of()), List.of(col("t2", "SYMBOL"), col("t2", "DAY")), List.of(), null);
+        SqlExpr checked = new SqlExpr.Case(List.of(new SqlExpr.Case.When(SqlExpr.Call.of(SqlFn.GREATER, count,
+                new SqlExpr.IntLit(100)), SqlExpr.Call.of(SqlFn.ERROR, new SqlExpr.RaiseText(
+                        com.legend.sql.RaiseKind.DIVIDE_BY_ZERO, List.of())))), new SqlExpr.BoolLit(true),
+                SqlExpr.Reason.RAISE);
+        SqlExpr kept = SqlExpr.Call.of(SqlFn.GREATER, col("t2", "b"), new SqlExpr.IntLit(30));
+        SqlSelect top = level(below(l2, "t2"), as(col("t2", "SYMBOL"), "SYMBOL"), as(col("t2", "DAY"), "DAY"),
+                as(col("t2", "b"), "b")).withQualify(SqlExpr.Call.of(SqlFn.AND, checked, kept))
+                .withOrderBy(List.of(SqlSelect.SortKey.asc(col("t2", "DAY"))));
+        SqlQuery out = new SelectLayers(java.util.function.UnaryOperator.identity()).rewriteRoot(top);
+        List<SqlSelect> levels = levels(out);
+        assertTrue(levels.stream().allMatch(l -> l.qualify() == null), "no QUALIFY");
+        String sql = new DuckDb().render(out);
+        assertEquals(1, sql.split("> 100", -1).length - 1, "the check once: " + sql);
+        assertTrue(sql.lastIndexOf("> 30") > sql.lastIndexOf("AVG("), "the filter above the window: " + sql);
+        assertEquals(answer("SELECT SYMBOL, DAY, b FROM (SELECT SYMBOL, DAY, AVG(CLOSE) OVER (PARTITION BY SYMBOL"
+                + " ORDER BY DAY) * 2 AS b FROM PRICES) WHERE b > 30 ORDER BY DAY"), answer(sql), sql);
+        // the ORDER BY kept: the rows come back by DAY
+        List<String> days = column(sql, 2);
+        List<String> sorted = new ArrayList<>(days);
+        sorted.sort(null);
+        assertEquals(sorted, days, sql);
+    }
+
+    /** Column {@code i} of {@code sql}'s rows over the small PRICES, in the order the database returns them. */
+    private static List<String> column(String sql, int i) throws SQLException {
+        List<String> out = new ArrayList<>();
+        for (String row : answer(sql, false)) {
+            out.add(row.split("\\|", -1)[i - 1]);
+        }
+        return out;
+    }
+
+    @Test
+    void aTopFilterThatIsAColumnIsReadAsTheColumn() throws SQLException {
+        // a Boolean column read as the answer's filter beside the check (#289's third audit): read as the column the
+        // chain carries up, never its expression written again at the top -- the bottom's t0.FLAG is out of scope
+        // there, and a window's call is no WHERE's
+        SqlExpr flagAll = new SqlExpr.WindowCall(new SqlAgg.Reducer(SqlAgg.Fn.BOOL_AND, List.of(col("t0", "FLAG")),
+                false, List.of()), List.of(col("t0", "SYMBOL")), List.of(), null);
+        SqlSelect l1 = level(PRICES, as(col("t0", "SYMBOL"), "SYMBOL"), as(col("t0", "DAY"), "DAY"),
+                as(col("t0", "CLOSE"), "CLOSE"), as(col("t0", "FLAG"), "FLAG"), as(flagAll, "w"),
+                as(over("t0", avg(col("t0", "CLOSE"))), "a"));
+        SqlSelect l2 = level(below(l1, "t1"), as(col("t1", "SYMBOL"), "SYMBOL"), as(col("t1", "DAY"), "DAY"),
+                as(col("t1", "CLOSE"), "CLOSE"), as(col("t1", "FLAG"), "FLAG"), as(col("t1", "w"), "w"),
+                as(SqlExpr.Call.of(SqlFn.TIMES, col("t1", "a"), new SqlExpr.IntLit(2)), "b"));
+        SqlExpr count = new SqlExpr.WindowCall(new SqlAgg.Reducer(SqlAgg.Fn.COUNT, List.of(col("t2", "CLOSE")), false,
+                List.of()), List.of(col("t2", "SYMBOL"), col("t2", "DAY")), List.of(), null);
+        SqlExpr checked = new SqlExpr.Case(List.of(new SqlExpr.Case.When(SqlExpr.Call.of(SqlFn.GREATER, count,
+                new SqlExpr.IntLit(100)), SqlExpr.Call.of(SqlFn.ERROR, new SqlExpr.RaiseText(
+                        com.legend.sql.RaiseKind.DIVIDE_BY_ZERO, List.of())))), new SqlExpr.BoolLit(true),
+                SqlExpr.Reason.RAISE);
+        for (String flag : List.of("FLAG", "w")) {
+            SqlSelect top = level(below(l2, "t2"), as(col("t2", "SYMBOL"), "SYMBOL"), as(col("t2", "DAY"), "DAY"),
+                    as(col("t2", "b"), "b")).withQualify(SqlExpr.Call.of(SqlFn.AND, checked, col("t2", flag)));
+            SqlQuery out = new SelectLayers(java.util.function.UnaryOperator.identity()).rewriteRoot(top);
+            assertTrue(levels(out).stream().allMatch(l -> l.qualify() == null), "no QUALIFY");
+            String sql = new DuckDb().render(out);
+            assertEquals(1, sql.split("> 100", -1).length - 1, "the check once: " + sql);
+            assertEquals(flag.equals("w") ? 1 : 0, sql.split("BOOL_AND\\(", -1).length - 1, "the window: " + sql);
+            String filter = flag.equals("FLAG") ? "FLAG" : "BOOL_AND(FLAG) OVER (PARTITION BY SYMBOL)";
+            assertEquals(answer("SELECT SYMBOL, DAY, b FROM (SELECT SYMBOL, DAY, " + filter + " AS f, AVG(CLOSE)"
+                    + " OVER (PARTITION BY SYMBOL ORDER BY DAY) * 2 AS b FROM PRICES) WHERE f"), answer(sql),
+                    flag + ": " + sql);
+        }
+    }
+
+    @Test
+    void aWhereThatCanDropARowEndsTheChain() {
+        // a check whose ELSE is FALSE or NULL drops a row: a filter, whose rows are its level's own -- the chain stops
+        // there, so the mean above it reads the rows it kept, a window of its own, never the one below
+        for (SqlExpr otherwise : List.of(new SqlExpr.BoolLit(false), new SqlExpr.NullLit())) {
+            SqlQuery out = new SelectLayers(java.util.function.UnaryOperator.identity())
+                    .rewriteRoot(checkedWords(check("t1", otherwise)));
+            String sql = new DuckDb().render(out);
+            assertEquals(2, sql.split("AVG\\(", -1).length - 1, "ELSE " + otherwise + ", two windows: " + sql);
+            assertTrue(sql.indexOf("> 100") > sql.lastIndexOf("AVG("), "the filter under the mean above it: " + sql);
+        }
+    }
+
     /** {@code sql}'s rows over a small PRICES, sorted, each a line. */
     private static List<String> answer(String sql) throws SQLException {
+        return answer(sql, true);
+    }
+
+    /** {@code sql}'s rows over a small PRICES, each a line, sorted where {@code sort}. */
+    private static List<String> answer(String sql, boolean sort) throws SQLException {
         try (Connection c = DriverManager.getConnection("jdbc:duckdb:"); Statement s = c.createStatement()) {
-            s.execute("CREATE TABLE PRICES (SYMBOL VARCHAR, DAY DATE, CLOSE DOUBLE)");
-            s.execute("INSERT INTO PRICES VALUES ('A', DATE '2024-01-01', 10), ('A', DATE '2024-01-02', 11),"
-                    + " ('A', DATE '2024-01-03', 13), ('A', DATE '2024-01-04', 12), ('B', DATE '2024-01-01', 50),"
-                    + " ('B', DATE '2024-01-02', 48), ('B', DATE '2024-01-03', 51)");
+            s.execute("CREATE TABLE PRICES (SYMBOL VARCHAR, DAY DATE, CLOSE DOUBLE, FLAG BOOLEAN)");
+            s.execute("INSERT INTO PRICES VALUES ('A', DATE '2024-01-01', 10, TRUE), ('A', DATE '2024-01-02', 11,"
+                    + " FALSE), ('A', DATE '2024-01-03', 13, TRUE), ('A', DATE '2024-01-04', 12, TRUE),"
+                    + " ('B', DATE '2024-01-01', 50, TRUE), ('B', DATE '2024-01-02', 48, TRUE),"
+                    + " ('B', DATE '2024-01-03', 51, TRUE)");
             List<String> rows = new ArrayList<>();
             try (ResultSet r = s.executeQuery(sql)) {
                 int n = r.getMetaData().getColumnCount();
@@ -198,7 +367,9 @@ class SelectLayersTest {
                     rows.add(b.toString());
                 }
             }
-            rows.sort(null);
+            if (sort) {
+                rows.sort(null);
+            }
             assertTrue(!rows.isEmpty(), sql);
             return rows;
         }

@@ -160,6 +160,17 @@ class NotNullColumnsTest {
             SqlQuery q = select(joined, notNull(v), Map.of("v", v));
             assertSame(q, NotNullColumns.lean(q), kind.toString());
         }
+        // a RIGHT join pads its left side: the subselect there is not followed
+        SqlSource padsLeft = new SqlSource.Join(new SqlSource.Subselect(right, "t2", null), t("t9"),
+                SqlSource.Join.Kind.RIGHT, SqlExpr.Call.of(SqlFn.GREATER, num("t9", "id"), ZERO));
+        SqlQuery rightJoined = select(padsLeft, notNull(v), Map.of("v", v));
+        assertSame(rightJoined, NotNullColumns.lean(rightJoined));
+        // nor through a level that only passes the value on over a LEFT join's padded side
+        SqlSelect passing = select(new SqlSource.Join(t("t9"), new SqlSource.Subselect(right, "t2", null),
+                SqlSource.Join.Kind.LEFT, SqlExpr.Call.of(SqlFn.GREATER, num("t9", "id"), ZERO)), null, Map.of("v", v));
+        SqlExpr pv = num("t3", "v");
+        SqlQuery passed = select(new SqlSource.Subselect(passing, "t3", null), notNull(pv), Map.of("v", pv));
+        assertSame(passed, NotNullColumns.lean(passed));
         // the side a join never pads is followed
         SqlSource inner = new SqlSource.Join(t("t9"), new SqlSource.Subselect(right, "t2", null),
                 SqlSource.Join.Kind.INNER, SqlExpr.Call.of(SqlFn.GREATER, num("t9", "id"), ZERO));
@@ -193,7 +204,10 @@ class NotNullColumnsTest {
         SqlExpr raise = SqlExpr.Call.of(SqlFn.ERROR, new SqlExpr.RaiseText(RaiseKind.DIVIDE_BY_ZERO, List.of()));
         SqlExpr check = when(SqlExpr.Call.of(SqlFn.GREATER, num("t0", "m"), new SqlExpr.IntLit(1)), raise,
                 new SqlExpr.BoolLit(true));
-        SqlExpr value = when(SqlExpr.Call.of(SqlFn.EQUAL, num("t0", "y"), ZERO), new SqlExpr.NullLit(),
+        // y never NULL, so a guard over it alone could be written NOT y = 0 AND ...: only the check stops it (#285's
+        // second audit, S-a: with a nullable y the test passed without the fix)
+        SqlExpr y = SqlExpr.Column.of("t0", "y", SqlType.Scalar.DOUBLE, false, OutputCol.Origin.DERIVED);
+        SqlExpr value = when(SqlExpr.Call.of(SqlFn.EQUAL, y, ZERO), new SqlExpr.NullLit(),
                 when(check, SqlExpr.Call.of(SqlFn.PLUS, num("t0", "x"), new SqlExpr.IntLit(1)), new SqlExpr.NullLit()));
         String rewritten = where((SqlSelect) NotNullColumns.lean(answer(value, NotNullColumnsTest::notNull)));
         assertEquals(true, rewritten.startsWith("CASE WHEN \"t1\".\"nn0_y\" = 0 THEN FALSE ELSE CASE WHEN CASE WHEN"),

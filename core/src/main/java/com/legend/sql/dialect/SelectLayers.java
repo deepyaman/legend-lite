@@ -39,13 +39,18 @@ import java.util.Set;
  *   <li>the chain is written again as those levels, each value a column of its level read by the levels above,
  *       its top the chain's top's columns in their order, under their names and types.</li>
  * </ul>
- * The answer is kept by construction: every level of the chain keeps its source's rows (no WHERE but the bottom's, no
- * GROUP BY, DISTINCT, ORDER BY, LIMIT, QUALIFY, aggregate or UNNEST), so a value is the same value at any level of it,
+ * The answer is kept by construction: every level of the chain keeps its source's rows (no WHERE but the bottom's and
+ * one that only checks -- each conjunct TRUE or a raise, which drops no row: the #TS library's check once a line, the
+ * plan's step C2 -- and no GROUP BY, DISTINCT, ORDER BY, LIMIT, QUALIFY, aggregate or UNNEST), so a value is the same
+ * value at any level of it,
  * a window over them the same window; a value that may raise ({@link SqlExpr#raisesNothing}: a calendar ramp's
  * interval) is a column of its level, read or not, computed on every row as before -- written into a reader's branch
  * too, it is evaluated there besides; every read is a qualified column of the level below (no star, no subquery).
  * Written again only for a chain with windows, where it has fewer levels than it had and no more than twice its
- * nodes. Not on the engine-text printers.
+ * nodes. One more shape, a chain's top whose QUALIFY holds a check beside its other filters (at any depth: every
+ * select is a top; the plan's step C2, 2026-12-13), is laid out with its check read as a WHERE and those filters as
+ * its WHERE above every window, its ORDER BY kept, at as many levels as it had: what it saves is the check's window
+ * over every column the statement computes ({@link #checkedWhereItsReadsAre}). Not on the engine-text printers.
  */
 final class SelectLayers extends SqlRewriter {
 
@@ -68,8 +73,75 @@ final class SelectLayers extends SqlRewriter {
 
     @Override
     protected SqlQuery select(SqlSelect s) {
-        SqlSelect out = laidOut(s, bareLabel);
+        SqlSelect out = laidOut(s, bareLabel, false);
+        if (out == null && s.qualify() != null && s.where() == null) {
+            out = checkedWhereItsReadsAre(s, bareLabel);
+        }
         return out == null ? s : out;
+    }
+
+    /**
+     * A chain's top whose QUALIFY holds a check ({@link #checksOnly}: TRUE or a raise on every row, a window in its
+     * condition -- the #TS library's check once a line, where the line is the statement's whole value, the outermost
+     * word's) and other filters that read no window (the answer's own), laid out as though the check were its WHERE:
+     * the check's window is a value of the level its reads allow and the check a WHERE above it, never at the top over
+     * every column the statement computes; each other filter stays the top's, a WHERE above every window the chain
+     * computes (the plan's step C2, 2026-12-13: Snowflake compiled excess D in 1.77 s with the check at the top, 1.61 s
+     * with only that check removed). Exact: the check drops no row, so every level of the chain holds the top's rows,
+     * and the window counts the same rows at any of them; the other filters run where they ran, after every window.
+     * Its ORDER BY is kept, each key one of the top's columns read by its name; null where it is anything else, or
+     * where the chain does not lay out. Any select's QUALIFY is a top's here, at any depth of the statement.
+     */
+    private static @Nullable SqlSelect checkedWhereItsReadsAre(SqlSelect top,
+            java.util.function.UnaryOperator<String> bareLabel) {
+        SqlExpr check = top.qualify();
+        if (check == null || top.distinct() || !top.groupBy().isEmpty() || top.having() != null
+                || top.limit() != null || top.offset() != null) {
+            return null;
+        }
+        // its conjuncts: at least one check, and every other a filter that reads no window (it stays the top's, a
+        // WHERE above every window the chain computes)
+        List<SqlExpr> conjuncts = new ArrayList<>();
+        conjuncts(check, conjuncts);
+        if (conjuncts.stream().noneMatch(SelectLayers::checksOnly)
+                || conjuncts.stream().anyMatch(c -> !checksOnly(c) && windowed(c))) {
+            return null;
+        }
+        List<String> keyNames = new ArrayList<>();
+        for (SqlSelect.SortKey k : top.orderBy()) {
+            String name = null;
+            for (SqlSelect.Projection p : top.projections()) {
+                if (p.expr().equals(k.expr())) {
+                    name = p.outputName();
+                    break;
+                }
+            }
+            if (name == null) {
+                return null;
+            }
+            keyNames.add(name);
+        }
+        // laid out even with no fewer levels: what it saves is the window over the whole statement
+        SqlSelect laid = laidOut(top.withQualify(null).withOrderBy(List.of()).withWhere(check), bareLabel, true);
+        if (laid == null) {
+            return null;
+        }
+        List<SqlSelect.SortKey> keys = new ArrayList<>();
+        for (int i = 0; i < keyNames.size(); i++) {
+            SqlExpr e = null;
+            for (SqlSelect.Projection p : laid.projections()) {
+                if (keyNames.get(i).equals(p.outputName())) {
+                    e = p.expr();
+                    break;
+                }
+            }
+            if (e == null) {
+                return null;
+            }
+            SqlSelect.SortKey k = top.orderBy().get(i);
+            keys.add(new SqlSelect.SortKey(e, k.ascending(), k.nullOrder(), k.outputName()));
+        }
+        return keys.isEmpty() ? laid : laid.withOrderBy(keys);
     }
 
     /** One value of the chain. */
@@ -113,15 +185,20 @@ final class SelectLayers extends SqlRewriter {
         }
     }
 
-    /** {@code top} and the chain below it laid out again, or null where it is not a chain or has no fewer levels. */
-    private static @Nullable SqlSelect laidOut(SqlSelect top, java.util.function.UnaryOperator<String> bareLabel) {
+    /** {@code top} and the chain below it laid out again, or null where it is not a chain or has no fewer levels
+     *  ({@code topChecked}, a top whose QUALIFY {@link #checkedWhereItsReadsAre} reads as its WHERE: no more levels,
+     *  an equal number allowed). */
+    private static @Nullable SqlSelect laidOut(SqlSelect top, java.util.function.UnaryOperator<String> bareLabel,
+            boolean topChecked) {
         // the chain, top first: levels each over the next as its one subselect, keeping its rows
         List<SqlSelect> chain = new ArrayList<>();
-        if (!keepsRows(top, false)) {
+        // (a top checked: its WHERE its QUALIFY, checks and the filters that stay its own)
+        if (!keepsRows(topChecked ? top.withWhere(null) : top, false)) {
             return null;
         }
         chain.add(top);
-        for (SqlSelect at = top; at.where() == null && at.from() instanceof SqlSource.Subselect sub
+        for (SqlSelect at = top; (at == top && topChecked || at.where() == null || checksOnly(at.where()))
+                && at.from() instanceof SqlSource.Subselect sub
                 && sub.inner() instanceof SqlSelect in && keepsRows(in, true); at = in) {
             chain.add(in);
         }
@@ -134,8 +211,42 @@ final class SelectLayers extends SqlRewriter {
         List<Def> defs = new ArrayList<>();
         Map<SqlExpr, Def> byExpr = new HashMap<>();
         Map<String, Def> below = null;
+        List<Def> checks = new ArrayList<>();
+        List<Def> topFilters = new ArrayList<>();
         for (int i = chain.size() - 1; i >= 0; i--) {
             SqlSelect level = chain.get(i);
+            if (i == 0 && topChecked && level.where() != null) {
+                // the top's QUALIFY: each check read where its reads are, each other conjunct the top's own filter
+                List<SqlExpr> parts = new ArrayList<>();
+                conjuncts(level.where(), parts);
+                for (SqlExpr part : parts) {
+                    Resolve r = new Resolve(((SqlSource.Subselect) level.from()).alias(),
+                            java.util.Objects.requireNonNull(below));
+                    SqlExpr c = r.apply(part);
+                    if (r.refused) {
+                        return null;
+                    }
+                    Def d = intern(c, defs, byExpr);
+                    List<Def> into = checksOnly(part) ? checks : topFilters;
+                    if (!into.contains(d)) {
+                        into.add(d);
+                    }
+                }
+            } else if (i < chain.size() - 1 && level.where() != null) {
+                // a check of a level above the bottom: TRUE on every row, or a raise -- the rows it is read on are the
+                // level's, which are the bottom's, so it is the same check read again as a WHERE where its reads are
+                Resolve r = new Resolve(((SqlSource.Subselect) level.from()).alias(), java.util.Objects.requireNonNull(
+                        below));
+                SqlExpr c = r.apply(level.where());
+                if (r.refused) {
+                    return null;
+                }
+                Def check = intern(c, defs, byExpr);
+                // the same check read at two levels is one check, written once
+                if (!checks.contains(check)) {
+                    checks.add(check);
+                }
+            }
             Map<String, Def> mine = new LinkedHashMap<>();
             for (SqlSelect.Projection p : level.projections()) {
                 SqlExpr e = p.expr();
@@ -171,6 +282,14 @@ final class SelectLayers extends SqlRewriter {
             d.uses++;
             reach(d, reached);
         });
+        checks.forEach(d -> {
+            d.uses++;
+            reach(d, reached);
+        });
+        topFilters.forEach(d -> {
+            d.uses++;
+            reach(d, reached);
+        });
         for (Def d : defs) {
             if (reached.contains(d)) {
                 d.times.forEach((r, n) -> r.uses += n);
@@ -192,22 +311,52 @@ final class SelectLayers extends SqlRewriter {
         for (Def d : tops) {
             levels = Math.max(levels, Math.max(1, d.level));
         }
+        for (Def d : checks) {
+            levels = Math.max(levels, Math.max(1, d.level));
+        }
+        // the top's own filter: a WHERE above every window of the chain (it read their values, the check's count
+        // among them, over every row)
+        if (!topFilters.isEmpty()) {
+            for (Def d : defs) {
+                if (d.window && reached.contains(d)) {
+                    levels = Math.max(levels, d.level + 1);
+                }
+            }
+            for (Def d : topFilters) {
+                levels = Math.max(levels, Math.max(1, d.level));
+            }
+        }
         // a value that may raise is computed whoever reads it, on every row, as its level computed it before: below
         // the top, whose columns are the chain's
         List<Def> raising = new ArrayList<>();
         for (Def d : defs) {
-            if (d.raises && !tops.contains(d)) {
+            if (d.raises && !tops.contains(d) && !checks.contains(d) && !topFilters.contains(d)) {
                 raising.add(d);
                 levels = Math.max(levels, d.level + 1);
             }
         }
         // written again only where it has fewer levels (W4, 2026-11-06: laying out a chain of as many levels for its
-        // windows alone was tried and dropped -- one such shape ran H2's planner out of heap)
-        if (levels >= chain.size()) {
+        // windows alone was tried and dropped -- one such shape ran H2's planner out of heap); a checked top at as
+        // many levels too, which takes the check's window off the statement's top (C2, 2026-12-13: H2 takes this path
+        // too, lite's H2 writing QUALIFY; #289's third audit saw the island's heap at 193 to 217 MB of 512)
+        if (topChecked ? levels > chain.size() : levels >= chain.size()) {
             return null;
         }
         for (Def d : raising) {
             read(d, d.level + 1, defs);
+        }
+        // each check a WHERE of the lowest level its reads allow, never a column (an unread column an engine may skip)
+        for (Def d : checks) {
+            computeAt(d, Math.max(1, d.level), defs);
+        }
+        // a filter that is a value of the chain (a column of the bottom's source, a window, a value of its own) is
+        // read as that value's column, never written again at the top: its expression reads the levels below
+        for (Def d : topFilters) {
+            if (readAsAColumn(d, levels)) {
+                read(d, levels, defs);
+            } else {
+                computeAt(d, levels, defs);
+            }
         }
         // which values are columns, and up to which level each is carried
         for (Def d : tops) {
@@ -275,7 +424,20 @@ final class SelectLayers extends SqlRewriter {
             }
             SqlSource source = k == 1 ? from : new SqlSource.Subselect(java.util.Objects.requireNonNull(out),
                     java.util.Objects.requireNonNull(alias), null);
-            out = new SqlSelect(ps, false, source, k == 1 ? where : null, List.of(), null, null, List.of(), null,
+            SqlExpr levelWhere = k == 1 ? where : null;
+            for (Def d : checks) {
+                if (Math.max(1, d.level) == k) {
+                    SqlExpr c = write(d, k, alias, defs);
+                    levelWhere = levelWhere == null ? c : SqlExpr.Call.of(SqlFn.AND, levelWhere, c);
+                }
+            }
+            if (k == levels) {
+                for (Def d : topFilters) {
+                    SqlExpr c = readAsAColumn(d, levels) ? columnOf(d, alias) : write(d, k, alias, defs);
+                    levelWhere = levelWhere == null ? c : SqlExpr.Call.of(SqlFn.AND, levelWhere, c);
+                }
+            }
+            out = new SqlSelect(ps, false, source, levelWhere, List.of(), null, null, List.of(), null,
                     null, List.of());
         }
         // never a statement much larger (its columns carried up, its expressions written into readers): each one is
@@ -299,6 +461,41 @@ final class SelectLayers extends SqlRewriter {
         return after > 2 * before ? null : out;
     }
 
+    /**
+     * Whether {@code w} keeps every row: each of its conjuncts a CASE whose arms are each TRUE or a raise (the
+     * #TS library's checks once a line: {@code CASE WHEN n > 1 THEN <raise> ELSE TRUE END}, the plan's step C2, the
+     * user, 2026-12-13). Such a WHERE drops no row; a row it does not keep it refuses.
+     */
+    private static boolean checksOnly(SqlExpr w) {
+        List<SqlExpr> conjuncts = new ArrayList<>();
+        conjuncts(w, conjuncts);
+        for (SqlExpr c : conjuncts) {
+            if (!(c instanceof SqlExpr.Case k) || k.otherwise() == null) {
+                return false;
+            }
+            List<SqlExpr> arms = new ArrayList<>();
+            k.whens().forEach(x -> arms.add(x.then()));
+            arms.add(k.otherwise());
+            for (SqlExpr a : arms) {
+                SqlExpr bare = a instanceof SqlExpr.Group g ? g.inner() : a;
+                if (!(bare instanceof SqlExpr.BoolLit b && b.value()) && !(bare.type() instanceof TypeFact.Raises)) {
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+
+    private static void conjuncts(SqlExpr e, List<SqlExpr> out) {
+        if (e instanceof SqlExpr.Group g) {
+            conjuncts(g.inner(), out);
+        } else if (e instanceof SqlExpr.Call c && c.fn() == SqlFn.AND) {
+            c.args().forEach(a -> conjuncts(a, out));
+        } else {
+            out.add(e);
+        }
+    }
+
     /** {@code e}'s nodes. */
     private static int nodes(SqlExpr e) {
         int n = 1;
@@ -308,12 +505,13 @@ final class SelectLayers extends SqlRewriter {
         return n;
     }
 
-    /** Whether {@code s} is a level of a chain: it keeps its source's rows (a WHERE only where {@code bottom}), and
+    /** Whether {@code s} is a level of a chain: it keeps its source's rows (a WHERE only where {@code bottom}, or one
+     *  that only checks: {@link #checksOnly}), and
      *  every value of it is a named, qualified reading that raises nothing. */
     private static boolean keepsRows(SqlSelect s, boolean bottom) {
         if (s.projections().isEmpty() || s.distinct() || !s.groupBy().isEmpty() || s.having() != null
                 || s.qualify() != null || !s.orderBy().isEmpty() || s.limit() != null || s.offset() != null
-                || s.where() != null && !bottom) {
+                || s.where() != null && !bottom && !checksOnly(s.where())) {
             return false;
         }
         Set<String> names = new HashSet<>();
@@ -497,6 +695,14 @@ final class SelectLayers extends SqlRewriter {
                 read(r, level, defs);
             }
         }
+    }
+
+    /** Whether the top's filter {@code d} is read at the top, {@code levels}, as the column of a value the chain
+     *  computes below it -- a column of the bottom's source, a window, a value of its own -- never its expression
+     *  written again there (a Boolean column read as the filter, #289's third audit: {@code t0.ACTIVE} written at the
+     *  top read a table out of scope; a window's call is no WHERE's). */
+    private static boolean readAsAColumn(Def d, int levels) {
+        return (d.base || d.own()) && Math.max(1, d.level) < levels;
     }
 
     /** {@code d} read as a column at {@code level}: computed at its own, carried up to it. */

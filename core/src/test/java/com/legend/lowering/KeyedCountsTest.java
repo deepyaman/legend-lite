@@ -108,6 +108,24 @@ class KeyedCountsTest {
     }
 
     @Test
+    void aCheckOfAKeyedCountInAQualifyIsNoClause() {
+        // the #TS check once a line (the plan's C2): QUALIFY CASE WHEN COUNT(*) OVER (PARTITION BY symbol, date) > 1
+        // THEN <raise> ELSE TRUE END over prices keyed (symbol, date): the count is 1, the check TRUE, the QUALIFY gone
+        SqlExpr raise = SqlExpr.Call.of(SqlFn.ERROR, new SqlExpr.RaiseText(com.legend.sql.RaiseKind.DIVIDE_BY_ZERO,
+                List.of()));
+        java.util.function.Function<SqlExpr, SqlExpr> check = n -> new SqlExpr.Case(List.of(new SqlExpr.Case.When(
+                SqlExpr.Call.of(SqlFn.GREATER, n, new SqlExpr.IntLit(1)), raise)), new SqlExpr.BoolLit(true),
+                SqlExpr.Reason.OPERATOR);
+        SqlSelect keyed = select(prices("t0"), null, col("t0", "date"))
+                .withQualify(check.apply(count(col("t0", "symbol"), col("t0", "date"))));
+        assertEquals(null, ((SqlSelect) KeyedCounts.fold(keyed, KEYS)).qualify());
+        // a count no key makes one keeps its check
+        SqlSelect unkeyed = select(prices("t0"), null, col("t0", "date"))
+                .withQualify(check.apply(count(col("t0", "date"))));
+        assertEquals(unkeyed.qualify(), ((SqlSelect) KeyedCounts.fold(unkeyed, KEYS)).qualify());
+    }
+
+    @Test
     void aCountOverTheWholeKeyIsOne() {
         assertEquals(true, folded(select(prices("t0"), null, col("t0", "date"),
                 count(col("t0", "symbol"), col("t0", "date")))));

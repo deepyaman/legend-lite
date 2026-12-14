@@ -32,8 +32,10 @@ import java.util.Set;
  * printer. A check of such a count is decided with it ({@link #deadChecks}): it never raises.
  *
  * <p>A key is a set of a source's columns no two of its rows share; the empty set is a key of at most one row. Only
- * {@code COUNT(*)} with no DISTINCT, ORDER BY or FILTER, at a projection's top, in a select of no GROUP BY, whose
- * partition is plain columns of its source, is folded.
+ * {@code COUNT(*)} with no DISTINCT, ORDER BY or FILTER, at a projection's top or in the select's QUALIFY (the
+ * #TS library's check once a line reads the count there: the plan's step C2, 2026-12-13), in a select of no GROUP BY,
+ * whose partition is plain columns of its source, is folded. A clause the fold decided TRUE is dropped, and a QUALIFY
+ * left with no window in its select is written as the WHERE it then is ({@link #deadChecks}).
  */
 final class KeyedCounts {
 
@@ -66,7 +68,9 @@ final class KeyedCounts {
      * {@link ConstantArms} drops the arm. Only FALSE is decided where a column is read: a column reached through the
      * NULL side of an outer join is NULL on an unmatched row, and a WHEN that is NULL is not taken, as one that is
      * FALSE is not -- but TRUE would be (the audit of #271). Every database answers so: the arm was never taken, nor
-     * raised.
+     * raised. A select's QUALIFY or WHERE left the literal TRUE is no clause, and a QUALIFY in a select left with no
+     * window (no GROUP BY, HAVING, or aggregate with no GROUP BY either) is written as its WHERE: the same rows, and
+     * DuckDB refuses a QUALIFY with no window function (the plan's step C2, 2026-12-13).
      */
     static SqlQuery deadChecks(SqlQuery q) {
         Definitions defs = Definitions.of(q);
@@ -74,6 +78,33 @@ final class KeyedCounts {
             return q;
         }
         return new com.legend.sql.SqlRewriter() {
+            @Override
+            protected SqlQuery select(SqlSelect s) {
+                // a check decided TRUE was the whole of a QUALIFY or WHERE (a line's check once a line, keyed): it keeps
+                // every row, so it is no clause at all
+                SqlSelect out = s;
+                if (out.qualify() instanceof SqlExpr.BoolLit b && b.value()) {
+                    out = out.withQualify(null);
+                }
+                // a QUALIFY whose windows the fold took, in a select with no window of its own: the same rows as a WHERE
+                // (no window to run before or after), which every database accepts -- DuckDB refuses a QUALIFY of a
+                // select with no window function (the documents' guide-06 and guide-07, 2026-12-13)
+                // (not where the select aggregates with no GROUP BY: there a QUALIFY filters the one row the
+                // aggregate answers, a WHERE the rows it reads)
+                if (out.qualify() != null && out.groupBy().isEmpty() && out.having() == null
+                        && !Fold.aggregatesWithoutKeys(out)
+                        && !Fold.containsWindow(out.qualify())
+                        && out.projections().stream().noneMatch(p -> Fold.containsWindow(p.expr()))) {
+                    SqlExpr q = out.qualify();
+                    out = out.withQualify(null).withWhere(out.where() == null ? q
+                            : SqlExpr.Call.of(SqlFn.AND, out.where(), q));
+                }
+                if (out.where() instanceof SqlExpr.BoolLit b && b.value()) {
+                    out = out.withWhere(null);
+                }
+                return out;
+            }
+
             @Override
             protected SqlExpr expr(SqlExpr e) {
                 if (!(e instanceof SqlExpr.Case c)) {
@@ -225,7 +256,32 @@ final class KeyedCounts {
                     ps.add(p);
                 }
             }
-            return changed ? out.withProjections(ps) : out;
+            SqlSelect folded = changed ? out.withProjections(ps) : out;
+            // a count of the select's rows in its QUALIFY is the same count over the same rows: the #TS library's check
+            // once a line, filter(once(n)) over the count it reads, is a QUALIFY of the count itself (the plan's C2,
+            // 2026-12-13: the documents' keyed lines kept their check there)
+            // (a QUALIFY holding a subquery is left as it is: a window inside one counts the subquery's rows)
+            if (folded.qualify() != null && !SqlProbes.containsSubquery(folded.qualify())) {
+                boolean[] hit = {false};
+                SqlExpr q = new com.legend.sql.SqlRewriter() {
+                    @Override
+                    protected SqlExpr expr(SqlExpr e) {
+                        if (e instanceof SqlExpr.WindowCall && countOfOne(e, rows, same)) {
+                            hit[0] = true;
+                            return new SqlExpr.IntLit(1);
+                        }
+                        return e;
+                    }
+
+                    SqlExpr apply(SqlExpr e) {
+                        return rewriteExpr(e);
+                    }
+                }.apply(folded.qualify());
+                if (hit[0]) {
+                    folded = folded.withQualify(q);
+                }
+            }
+            return folded;
         }
 
         /** {@code s} (its sources folded) with each nested select folded. */

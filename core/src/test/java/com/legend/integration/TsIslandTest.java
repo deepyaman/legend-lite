@@ -1758,6 +1758,34 @@ class TsIslandTest {
     }
 
     @Test
+    void everyRowsFormRefusesALineOfSeveralRowsOnADate() throws Exception {
+        // the check once a line (the plan's step C2, docs/designs/2026-12-13-ts-line-check-once.md: its proof, a test of
+        // each checked word): every rows form checks its line right after it counts its rows, so each refuses PRICES
+        // read with no BY (AAA's and BBB's rows on each date, in no order) with S149's words, on every in-process
+        // database -- the words the test below does not name already (its mean, diff, returns, volatility,
+        // correlation, dickey_fuller, half_life, vol_swap_volatility)
+        List<String> oneLine = List.of("sum", "min", "max", "std", "var", "range", "drawdown", "max_drawdown",
+                "sharpe_ratio", "zscores");
+        List<String> twoLines = List.of("cov", "beta", "alpha", "r_squared", "residual", "hedge_ratio",
+                "tracking_error", "information_ratio", "up_capture", "down_capture");
+        for (TestBackend backend : backends()) {
+            for (String w : oneLine) {
+                String run = "|#TS{SELECT " + w + "(CLOSE, 3) AS v FROM PRICES ON DAY}#";
+                Exception e = assertThrows(Exception.class, () -> rows(backend, run), backend + ": " + w);
+                assertTrue(String.valueOf(e.getMessage()).contains("several rows on one date, which have no order: add BY"),
+                        backend + ": " + w + " refused by name: " + e.getMessage());
+            }
+            for (String w : twoLines) {
+                String run = "|#TS{SELECT " + w + "(p.CLOSE, q.CLOSE['AAA'], 3) AS v FROM PRICES p ON DAY,"
+                        + " PRICES q ON DAY BY SYMBOL}#";
+                Exception e = assertThrows(Exception.class, () -> rows(backend, run), backend + ": " + w);
+                assertTrue(String.valueOf(e.getMessage()).contains("several rows on one date, which have no order: add BY"),
+                        backend + ": " + w + " refused by name: " + e.getMessage());
+            }
+        }
+    }
+
+    @Test
     void wordsOfNObservationsOfALineOfSeveralRowsOnADateAreRefusedNamingTheFix() throws Exception {
         // the time model's D8 (the user, 2026-11-06: "Refuse, name the fix"): PRICES read with no BY has two rows on
         // each date (AAA's and BBB's) in no order, so a word that counts observations has no one answer there -- the
@@ -1820,6 +1848,22 @@ class TsIslandTest {
                 assertTrue(String.valueOf(e.getMessage()).contains("several rows on one date, which have no order: add BY"),
                         backend + ": " + q + " tied in its ramp, refused by name: " + e.getMessage());
             }
+        }
+    }
+
+    @Test
+    void aTieOnADateTheOtherLineLacksIsRefusedWhereLaterDatesMeet() throws Exception {
+        // the plan's step C2 (docs/designs/2026-12-13-ts-line-check-once.md, the proof): p is AAA's rows and BBB's first,
+        // so its first date has two rows; q is BBB's rows after that date, so the tie meets no row of q. The tie still
+        // orders p's later returns, which meet q's: refused, on every database, with the check in the line's filter as
+        // with the check in each value
+        for (TestBackend backend : backends()) {
+            String q = "|#TS{SELECT correlation(returns(p.CLOSE), returns(q.CLOSE), 3) AS c"
+                    + " FROM (PRICES WHERE SYMBOL = 'AAA' OR DAY = '2024-01-20') p ON DAY,"
+                    + " (PRICES WHERE SYMBOL = 'BBB' AND DAY > '2024-01-20') q ON DAY}#";
+            Exception e = assertThrows(Exception.class, () -> rows(backend, q), backend + ": a tie the other line lacks");
+            assertTrue(String.valueOf(e.getMessage()).contains("several rows on one date, which have no order: add BY"),
+                    backend + ": refused by name: " + e.getMessage());
         }
     }
 

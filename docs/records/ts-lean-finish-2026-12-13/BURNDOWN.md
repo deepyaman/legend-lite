@@ -93,7 +93,7 @@ beyond it, is not merged; its finding is written here instead.
 | # | step | what it changes | its target |
 |---|---|---|---|
 | C1 | **the answer's not-null filter, on plain columns** | a general lowering pass. A filter `value IS NOT NULL` becomes the same condition over the value's inputs, passed up as plain columns: through a CASE's arms (a NULL arm is FALSE), an arithmetic's operands, and a quotient whose divisor can be neither zero nor NULL (a positive number literal in `greatest_ignore_nulls`). A check (a CASE whose condition raises) stays the CASE's condition, read before its arms, so it refuses on the same rows as now. It helps any query whose answer is filtered on a computed value | regression B ≤ 2.0 s, reversion B ≤ 3.0 s, correlation A down, none slower. spec-15 is the watch: taking its filter away made it 12 s slower |
-| C2 | **each check once, where its inputs are** | design A's goal by a new route: the order check (D8) and the meet check (D1) written once, at the line's level on plain columns, with the refusal tied to the same rows as now. It needs PR #280's design revised and signed off first: the hand versions' placement (a QUALIFY at the line's level) is not safe as it stands, because DuckDB moved such a check above a join and skipped it, so the refusal depended on the engine's plan | lead_lag A and B ≤ 0.9 s; every other statement down by most of its `order` column |
+| C2 | **the order check once a line** | the library: the order check (D8) written once a line, in the line's own filter right after its rows a date are counted, not in each value; the lowering's chain of levels reads through a filter that only checks, and writes a QUALIFY's check where its reads are; `KeyedCounts` and `NotNullColumns` read a QUALIFY as they read a WHERE (`docs/designs/2026-12-13-ts-line-check-once.md`, signed off and amended twice on the user's word, 2026-12-13). The meeting check (D1) is left out: it costs 0.02 s. The refusal is where it was; the engines' corner (an empty answer where another line is empty) is as it was | lead_lag A and B ≤ 0.9 s; every other statement down by most of its `order` column |
 | C3 | **declared keys and NOT NULL columns** | keys are already in the product (S147, #271). The work: the two statements keys made slower (interpolate A, macd C); a paragraph telling Snowflake users that declaring a store's primary key lets lite leave out the checks it proves; reading DuckDB's catalog keys (the one catalog lite reads). NOT NULL is not measured yet: find whether a column the store declares NOT NULL reaches the lowering as never NULL. If the product doesn't already trust it, trusting it is a new difference from upstream where the data breaks the declaration (as S147 is for keys): a register row the user rules, before the work. The gallery's baseline stays without keys: it is the worst case, which is the honest one | the gallery's 35 over 0.5 s −30% with keys declared, and nothing slower |
 | C4 | **small general passes**, each measured on its own | a pair's masks computed below the windows (reversion B); a value computed twice, written once (macd C); a division's or a logarithm's check that reads its operand twice | each past the noise, or a finding |
 | C5 | **the documents' shapes** | findings, each with a proposal for the user: spec-15's realignment through unions and joins, and spec-16's every date computed when only the last is answered. Neither is a lowering pass | the proposals written and put to the user |
@@ -146,8 +146,48 @@ What the first build missed, each found by a measurement or a guard and each mad
    With the test of `se` reversion B compiled in 4.9 s, without it 2.9 s: Snowflake's compile pays for a NOT NULL test
    of a column computed deep down. It is the learning of this step most worth keeping: the same holds for any filter.
 
-**A wrong answer on main, found while testing C1 (2026-12-13), not this program's.** A filter written after a window
-is applied before it: `->extend(over(~dept, ~ID->ascending()), ~n:{p,w,r|$p->lag($r).ID})->filter(x|$x.q->isNotEmpty())`
-over the island's EMP table puts the filter in the window's own select, so the window sees only the rows the filter
-keeps (row 4's previous ID is NULL where Pure's order, the window then the filter, gives 3). Confirmed on main at
-bb47528755. Its own fix and PR, after this program's steps; the cause is not yet found.
+**C2 (2026-12-13): the order check once a line.** The library (the 55 rows forms and `untied`) and
+`sql/dialect/SelectLayers` (it reads through a WHERE that only checks and writes the check again at the lowest level its
+reads allow), and what the measurement found, each fixed:
+- `KeyedCounts` folds a keyed count in a QUALIFY too, and writes a QUALIFY left with no window as a WHERE (DuckDB refuses
+  a QUALIFY without one);
+- `NotNullColumns` reads a QUALIFY as it reads a WHERE (reversion B had lost C1's gain, 2.9 s to 5.0 s);
+- `SelectLayers` writes the check of a chain's top QUALIFY (any select's, at any depth of the statement) where its
+  reads are too, the QUALIFY's other filters staying the top's WHERE above every window, each read as a column where
+  it is one of the chain's values (#289's third audit: a Boolean column written again at the top read a table out of
+  scope). The outermost word's line is the statement's whole value, and its check
+  had been a window over everything the statement computes: measured with only that check removed, excess D 1.77 s
+  against 1.61 s, total_return B 146 ms against 125 ms, reversion B 2.83 s against 1.85 s.
+
+Measured on its final commit against main with C1, every statement whose SQL changed, side by side, best of 5 (and best
+of 9 where a first run's figure moved past the noise):
+- the gallery's 154 went from 62.02 s to 49.25 s (−21%): lead_lag A 3.73 s to 1.86 s and B 3.69 s to 1.82 s (their
+  targets, 0.86 s and 0.74 s, not met: C3's keys are the rest), vol_corr D −41%, regression B −37%, excess D 1.71 s to
+  1.47 s, total_return B 139 ms to 127 ms; nothing slower past the noise;
+- the documents' 29 went from 25.03 s to 25.57 s, inside the noise (spec-01's +56% and spec-10's +107% were noise:
+  802 ms against 774 ms and 112 ms against 116 ms at best of 9); spec-12 −35%, spec-04 −31%; the island's Sharpe 4.52 s
+  to 4.25 s;
+- the SQL: the gallery's statements 8% smaller and their order checks 402 to 243 (fewer in 128, more in 4), the
+  documents' 3% smaller and 63 to 43;
+- the answers unchanged: the 216 statements the gallery's comparison reads, row by row on DuckDB, and every #TS suite.
+
+Slower, and accepted by the user (2026-12-13, "Yes, amend and merge"): **spec-02, +0.07 s** (158 ms to 232 ms here, +62% and +79% in two earlier runs). The answer's
+grid reads each line three times (its instruments, its periods, its values) and the check on the line's rows now runs in
+all three; a check in a value's column was dropped with the column by the two copies that do not read it. Without the
+two extra copies spec-02 is main's again (151 ms). Taking them out soundly needs a check read once a statement across
+copies of a line, where an engine may skip a join's side: left as a finding. reversion B keeps the check at its top
+(+4%, noise): its ramp's check is one condition with the ramp's row filter, below the top, which ends the chain.
+
+**A filter written after a window is written under it (found while testing C1, 2026-12-13), not this program's.**
+`->extend(over(~dept, ~ID->ascending()), ~n:{p,w,r|$p->lag($r).ID})->filter(x|$x.salary > 85.0)` over the island's
+EMP table puts the filter in the window's own WHERE, which runs before the window, so the window reads only the rows the
+filter keeps (row 4's previous ID is NULL where the window over every row gives 3). A spike the same day read both
+upstreams: legend-pure computes the window over every row and then filters, for every form (its interpreter; its own
+manifest records that answer for PCT `testExtendFilterOutNull`); legend-engine, run on H2 and DuckDB, does the same
+for every form but one, an `extend` of a single aggregate column over a window, which its SQL generator does not wrap in
+a subquery (`pureToSQLQuery.pure`), so a filter after it runs first. Lite filters first for every form: its `lag`,
+row-number and rank windows answer as neither upstream does, and `RelationMappingWindowSeamTest`'s John = 1 is not
+legend-engine's answer (2, run). The user, 2026-12-13: "The rule is that each edition is faithful to its upstream -
+pure edition to pure and engine edition to engine - lite I think we said to use Pure mostly" (the edition ruling of
+2026-11-25). So `pure` and `lite` compute the window first, `engine` keeps legend-engine's one exception, S16 is
+corrected, and lite's difference from legend-engine for that one form is a register row. Its own PR, after C2.
