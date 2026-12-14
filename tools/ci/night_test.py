@@ -7,7 +7,9 @@ import contextlib
 import datetime
 import io
 import json
+import nturl2path
 import os
+import pathlib
 import re
 import subprocess
 import tempfile
@@ -227,7 +229,8 @@ class Bep(unittest.TestCase):
                     f.write('<testsuites><testsuite name="s">%s</testsuite></testsuites>' % "".join(
                         '<testcase classname="com.x.%s" name="%s" time="%s"><system-out>a secret</system-out>'
                         '</testcase>' % c for c in cases))
-                return "file://" + path
+                # as Bazel writes it: file:///tmp/x on Linux and macOS, file:///C:/x on Windows (as_uri's own forms)
+                return pathlib.Path(path).as_uri()
 
             def result(label, shard, start_ms, ms, xml_uri, cached=False, attempt=1):
                 ev = {"id": {"testResult": {"label": label, "run": 1, "shard": shard, "attempt": attempt}},
@@ -247,7 +250,7 @@ class Bep(unittest.TestCase):
                     result("//c:island", 1, 1_000_000, 95_000, one),
                     result("//c:island", 2, 1_030_000, 305_000, two),
                     result("//c:island", 2, 1_400_000, 290_000, two, attempt=2),
-                    result("//c:cached", 1, 5_000, 12_000, "file://" + os.path.join(d, "absent.xml"), cached=True),
+                    result("//c:cached", 1, 5_000, 12_000, pathlib.Path(d, "absent.xml").as_uri(), cached=True),
                     '{"id":{"buildFinished":{}},"finished":{"exitCode":{"name":"SUCCESS"}}}']) + "\n")
             r = bep.read(log)
         self.assertEqual([(1, 1, 0.0, 95.0), (2, 1, 30.0, 305.0), (2, 2, 400.0, 290.0)],
@@ -260,6 +263,16 @@ class Bep(unittest.TestCase):
         text = bep.summary(r)
         self.assertIn("`//c:island`: 1: 95, 2: 305, 2 (attempt 2): 290", text)
         self.assertIn("300.0 s `IslandTest#slower()` (`//c:island`)", text)
+
+    def test_a_windows_file_uri_is_a_windows_path(self):
+        # Bazel on Windows writes file:///C:/a/b%20c (its FileUriPathConverter); its URL path /C:/a/b c opens nothing
+        # there (the nightly's Windows jobs kept no test case until 2026-12-14). Checked on every runner: Windows' own
+        # conversion (nturl2path, what url2pathname is on Windows) in place of this runner's
+        uri = pathlib.PureWindowsPath(r"C:\bzl\a b\test.xml").as_uri()
+        self.assertEqual("file:///C:/bzl/a%20b/test.xml", uri)
+        with mock.patch.object(bep, "url2pathname", nturl2path.url2pathname):
+            self.assertEqual(r"C:\bzl\a b\test.xml", bep.local_file(uri))
+        self.assertEqual([None, None], [bep.local_file("https://example.com/x"), bep.local_file(None)])
 
     def test_the_summary_names_each_kind_of_trouble(self):
         text = bep.summary(self.read("build_and_analysis.json"))

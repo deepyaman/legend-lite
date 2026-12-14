@@ -39,7 +39,8 @@ import json
 import os
 import sys
 import xml.etree.ElementTree as ET
-from urllib.parse import unquote, urlparse
+from urllib.parse import urlparse
+from urllib.request import url2pathname
 
 VERSION = 3
 # a test's slowest test cases kept, and the job's in its summary
@@ -92,9 +93,12 @@ def cases_of(xml_path):
 
 
 def local_file(uri):
-    """A file:// output's path on this runner (the event log's paths stay local: gates-run.yml), else None."""
+    """A file:// output's path on this runner (the event log's paths stay local: gates-run.yml), else None. Bazel writes
+    a Windows path as file:///C:/a/b (its FileUriPathConverter), whose URL path /C:/a/b no Windows call opens:
+    url2pathname makes it C:\\a\\b there, and only unquotes on Linux and macOS. Until 2026-12-14 the Windows jobs kept
+    no test case (version 3's cases, 2026-12-11; night_test's sharded case, red on Windows from the next night)."""
     parsed = urlparse(uri or "")
-    return unquote(parsed.path) if parsed.scheme == "file" else None
+    return url2pathname(parsed.path) if parsed.scheme == "file" else None
 
 
 def read(path):

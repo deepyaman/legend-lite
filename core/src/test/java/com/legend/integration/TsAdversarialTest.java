@@ -21,9 +21,13 @@ import java.nio.file.Path;
 import java.sql.Connection;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -42,7 +46,10 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * DETECTED, STATUS MISMATCH, GONE, and VALUE MOVED: a DIFF whose wrong number changes is red too). PASS, lite's answer
  * the correct one; DIFF, another (a finding, ledgered: the words are never edited to make a case pass); REFUSED, lite's
  * refusal. A case that does not face its trap (its source has the trap undone by hand, or the trap is a mistake lite
- * never makes) is evidence of the word, not of the trap, and says so. Rewrite the ledger on purpose with {@code
+ * never makes) is evidence of the word, not of the trap, and says so. A row may name the one DuckDB platform it holds
+ * on, {@code <case>@linux_aarch64} ({@link #PLATFORMS}, a closed list): there it replaces the case's plain row, which
+ * holds everywhere else (2026-12-14, the nightly's issue #251; register S421). Rewrite the ledger on purpose with
+ * {@code
  * bazel test //core:ts_adversarial_test --strategy=TestRunner=local
  * --jvmopt=-Dts.adversarial.update=$PWD/core/src/test/resources/ts-adversarial/ledger.tsv} (a test argument
  * {@code --jvm_flag} is no JUnitMain argument: measured 2026-11-08). The naive
@@ -175,8 +182,50 @@ class TsAdversarialTest {
             }
         }
         problems.addAll(ratchet(outcomes, Runfile.property("ts.adversarial.ledger"),
-                System.getProperty("ts.adversarial.update")));
+                System.getProperty("ts.adversarial.update"), PLATFORM));
         assertTrue(problems.isEmpty(), problems.size() + " problems:\n" + String.join("\n", problems));
+    }
+
+    @Test
+    void aRowForOnePlatformHoldsThereAloneInPlaceOfThePlainRow(@org.junit.jupiter.api.io.TempDir Path dir)
+            throws IOException {
+        // the ledger's rows for one DuckDB platform (2026-12-14, the nightly's issue #251), on a planted ledger
+        Path ledger = dir.resolve("ledger.tsv");
+        String plain = "k\tPASS\tno\t1.0\t";
+        String arm = "k@linux_aarch64\tPASS\tno\t1.5\t";
+        Files.writeString(ledger, header() + "\n" + plain + "\n" + arm + "\n", StandardCharsets.UTF_8);
+        Map<String, Outcome> one = Map.of("k", new Outcome("PASS", false, "1.0", ""));
+        Map<String, Outcome> other = Map.of("k", new Outcome("PASS", false, "1.5", ""));
+        assertEquals(List.of(), ratchet(one, ledger, null, "linux_x86_64"));
+        assertEquals(List.of(), ratchet(one, ledger, null, "macos_aarch64"));
+        assertEquals(List.of(), ratchet(other, ledger, null, "linux_aarch64"));
+        assertEquals(List.of("VALUE MOVED: k was 1.0, now 1.5"), ratchet(other, ledger, null, "windows_x86_64"));
+        assertEquals(List.of("VALUE MOVED: k was 1.5, now 1.0"), ratchet(one, ledger, null, "linux_aarch64"));
+        assertEquals(List.of("GONE: k is in the ledger and not a case"),
+                ratchet(Map.of(), ledger, null, "linux_x86_64"));
+
+        // the update: on the row's platform that row is rewritten and the plain row kept; elsewhere the reverse
+        Path out = dir.resolve("out.tsv");
+        ratchet(Map.of("k", new Outcome("PASS", false, "2.5", "")), ledger, out.toString(), "linux_aarch64");
+        assertEquals(List.of(header(), plain, "k@linux_aarch64\tPASS\tno\t2.5\t"), ledgerRows(out));
+        ratchet(Map.of("k", new Outcome("PASS", false, "2.0", "")), ledger, out.toString(), "linux_x86_64");
+        assertEquals(List.of(header(), "k\tPASS\tno\t2.0\t", arm), ledgerRows(out));
+
+        // a platform the closed list does not name, and a row twice, are refused by name
+        Files.writeString(ledger, header() + "\n" + plain + "\nk@sparc\tPASS\tno\t1.0\t\n" + plain + "\n",
+                StandardCharsets.UTF_8);
+        assertEquals(List.of("LEDGER: a row names the one platform it holds on, one of [linux_aarch64], not 'sparc':"
+                + " k@sparc\tPASS\tno\t1.0\t", "LEDGER: k is in the ledger twice"),
+                ratchet(one, ledger, null, "linux_x86_64"));
+
+        assertEquals(List.of("linux_x86_64", "linux_aarch64", "macos_aarch64", "windows_x86_64"),
+                List.of(platformOf("Linux", "amd64"), platformOf("Linux", "aarch64"),
+                        platformOf("Mac OS X", "aarch64"), platformOf("Windows Server 2022", "amd64")));
+    }
+
+    /** A ledger's lines but its comments. */
+    private static List<String> ledgerRows(Path ledger) throws IOException {
+        return Files.readAllLines(ledger, StandardCharsets.UTF_8).stream().filter(l -> !l.startsWith("#")).toList();
     }
 
     @Test
@@ -561,23 +610,42 @@ class TsAdversarialTest {
         return "case\t" + backendName() + "\tfaces_trap\tvalue\tdetail";
     }
 
+    /**
+     * A ROW FOR ONE PLATFORM (2026-12-14, the nightly's issue #251; the user's word that day on a separate pin,
+     * register S421): DuckDB's JDBC jar carries a native library for each operating system and processor, each its
+     * own compiler's build, and a Float's last digits can differ between them. stale_price_5d's volatility is
+     * 14.87022175343348 on Linux x86-64, Windows x86-64 and macOS arm64, and 14.870221753433476 on Linux arm64
+     * (DuckDB 1.5.6.0; nights 48989122890 to 49209141321), the case a PASS on all four. A row
+     * {@code <case>@<platform>} holds on that platform alone and replaces the case's plain row there; the platforms a
+     * row may name are this closed list, any other refused by name.
+     */
+    private static final List<String> PLATFORMS = List.of("linux_aarch64");
+
+    /** This machine's DuckDB platform, as a row names it: the operating system ({@code linux}, {@code macos},
+     *  {@code windows}), '_', the processor ({@code x86_64} for the JVM's {@code amd64}). */
+    private static final String PLATFORM = platformOf(System.getProperty("os.name"), System.getProperty("os.arch"));
+
+    /** {@code os.name} and {@code os.arch} as a platform's name; a system none of the three names keeps its own, which
+     *  no row names, so a row for one platform holds nowhere else. */
+    private static String platformOf(String osName, String osArch) {
+        String os = osName.toLowerCase(Locale.ROOT);
+        String system = os.startsWith("linux") ? "linux" : os.startsWith("mac") ? "macos"
+                : os.startsWith("windows") ? "windows" : os;
+        return system + "_" + ("amd64".equals(osArch) || "x86_64".equals(osArch) ? "x86_64" : osArch);
+    }
+
     /** The parity lanes' ratchet over this target's cases (SqlParity.ratchet's statuses and problems), the value and
-     *  faces_trap compared too: each case against its ledger row; with {@code update} set, the ledger rewritten there
-     *  instead. A case twice in the ledger is a problem. */
+     *  faces_trap compared too: each case against its ledger row, on {@code platform} its row for that platform if it
+     *  has one; with {@code update} set, the ledger rewritten there instead: a case with a row for {@code platform}
+     *  has that row rewritten and its plain row kept, any other its plain row rewritten, and every row for another
+     *  platform kept. A row twice in the ledger is a problem. */
     private static List<String> ratchet(Map<String, Outcome> outcomes, Path ledger,
-            @com.legend.base.Nullable String update) throws IOException {
-        if (update != null) {
-            StringBuilder b = new StringBuilder("# the adversarial fixture's cases, each one's status on the target's"
-                    + " database, whether it faces its trap and lite's value: the ratchet TsAdversarialTest holds\n"
-                    + header() + "\n");
-            outcomes.forEach((k, o) -> b.append(k).append('\t').append(o.status()).append('\t')
-                    .append(o.facesTrap() ? "yes" : "no").append('\t').append(o.value()).append('\t')
-                    .append(o.detail()).append('\n'));
-            Files.writeString(Path.of(update), b.toString(), StandardCharsets.UTF_8);
-            return List.of();
-        }
+            @com.legend.base.Nullable String update, String platform) throws IOException {
         List<String> problems = new ArrayList<>();
-        Map<String, String[]> pinned = new LinkedHashMap<>();
+        Map<String, String[]> plain = new LinkedHashMap<>();
+        Map<String, String[]> here = new LinkedHashMap<>();
+        Map<String, List<String>> elsewhere = new LinkedHashMap<>();
+        Set<String> seen = new HashSet<>();
         for (String line : Files.readAllLines(ledger, StandardCharsets.UTF_8)) {
             if (line.startsWith("#") || line.equals(header()) || line.isBlank()) {
                 continue;
@@ -585,10 +653,51 @@ class TsAdversarialTest {
             String[] f = line.split("\t", -1);
             if (f.length != 5) {
                 problems.add("LEDGER: a row is case, status, faces_trap, value, detail: " + line);
-            } else if (pinned.put(f[0], f) != null) {
+                continue;
+            }
+            if (!seen.add(f[0])) {
                 problems.add("LEDGER: " + f[0] + " is in the ledger twice");
+                continue;
+            }
+            int at = f[0].indexOf('@');
+            if (at < 0) {
+                plain.put(f[0], f);
+                continue;
+            }
+            String key = f[0].substring(0, at);
+            String only = f[0].substring(at + 1);
+            if (!PLATFORMS.contains(only)) {
+                problems.add("LEDGER: a row names the one platform it holds on, one of " + PLATFORMS + ", not '"
+                        + only + "': " + line);
+            } else if (only.equals(platform)) {
+                here.put(key, f);
+            } else {
+                elsewhere.computeIfAbsent(key, k -> new ArrayList<>()).add(line);
             }
         }
+        if (update != null) {
+            StringBuilder b = new StringBuilder("# the adversarial fixture's cases, each one's status on the target's"
+                    + " database, whether it faces its trap and lite's value: the ratchet TsAdversarialTest holds\n"
+                    + "# a row <case>@<platform> holds on that DuckDB platform alone, in place of the case's plain row"
+                    + " (TsAdversarialTest.PLATFORMS)\n" + header() + "\n");
+            outcomes.forEach((k, o) -> {
+                String row = o.status() + '\t' + (o.facesTrap() ? "yes" : "no") + '\t' + o.value() + '\t'
+                        + o.detail() + '\n';
+                if (here.containsKey(k)) {
+                    if (plain.containsKey(k)) {
+                        b.append(String.join("\t", plain.get(k))).append('\n');
+                    }
+                    b.append(k).append('@').append(platform).append('\t').append(row);
+                } else {
+                    b.append(k).append('\t').append(row);
+                }
+                elsewhere.getOrDefault(k, List.of()).forEach(l -> b.append(l).append('\n'));
+            });
+            Files.writeString(Path.of(update), b.toString(), StandardCharsets.UTF_8);
+            return List.of();
+        }
+        Map<String, String[]> pinned = new LinkedHashMap<>(plain);
+        pinned.putAll(here);
         outcomes.forEach((k, o) -> {
             String[] was = pinned.get(k);
             if (was == null) {
@@ -602,7 +711,9 @@ class TsAdversarialTest {
                 problems.add("FACES_TRAP MOVED: " + k + " was " + was[2] + " in the ledger");
             }
         });
-        pinned.keySet().stream().filter(k -> !outcomes.containsKey(k))
+        Set<String> keys = new LinkedHashSet<>(pinned.keySet());
+        keys.addAll(elsewhere.keySet());
+        keys.stream().filter(k -> !outcomes.containsKey(k))
                 .forEach(k -> problems.add("GONE: " + k + " is in the ledger and not a case"));
         return problems;
     }
