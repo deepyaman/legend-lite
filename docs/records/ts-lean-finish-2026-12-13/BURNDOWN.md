@@ -191,8 +191,10 @@ where a first run moved past the noise:
   macd C, +12%, is 2.22 s and 1.95 s. The first run's three (candles_weekly A +68%, percentiles D +58%, excess C +16%)
   were noise: 243 against 232 ms, 106 against 113 ms, 203 against 207 ms at best of 9;
 - the step's one change to the lowering, a CASE a key's decided check leaves folded to its value (`KeyedCounts`,
-  `ConstantArms`), saves nothing measurable: the 23 statements it changes went from 12.30 s to 12.19 s keyed. Not
-  merged, by this page's rule; it stays on `claude/ts-c3-keyed-fold`;
+  `ConstantArms`), saves nothing measurable: the 23 statements it changes went from 12.30 s to 12.19 s keyed. Merged
+  for its shorter SQL, on the user's word (2026-12-14: "Merge the shorter sql for sure"), past this page's rule: the
+  keyed gallery's SQL is shorter in 24 statements on DuckDB, the unkeyed one's in 3 (ramp B and C: a `CASE WHEN TRUE`
+  around a value), and every answer is the same (the 216 statements on DuckDB, with keys and without);
 - NOT NULL is already trusted, so no new difference from upstream: a column the store declares NOT NULL or PRIMARY
   KEY is typed `[1]` (`compiler/element/StoreCompiler`), as legend-engine types it, and the lowering's not-null pass
   reads that (`lowering/NotNullColumns`). Snowflake enforces NOT NULL, though not a primary key;
