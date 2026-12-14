@@ -57,7 +57,10 @@ normalize_window and apply_ramp), so its window counts the four zero returns.
 Each case's status, whether it faces its trap and lite's value are held by
 `core/src/test/resources/ts-adversarial/ledger.tsv` (the parity lanes' ratchet's problems, and VALUE MOVED: a DIFF
 whose wrong number changes is red; a case twice in the ledger is red). A DIFF is ledgered, never fixed by editing the
-words. This repository has no `@Disabled` marker to use: `SkipCensusTest` pins none. Measured: a ledger status or
+words. Since 2026-12-14 a row may name the one DuckDB platform it holds on, `<case>@linux_aarch64`, in place of the
+case's plain row there: `stale_price_5d`'s volatility differs in its last digits on Linux arm64 (the nightly's issue
+#251; register S421; `TsAdversarialTest.PLATFORMS`). This repository has no `@Disabled` marker to use:
+`SkipCensusTest` pins none. Measured: a ledger status or
 value moved, a case twice, a manifest naive answer's date changed, or a control answer changed, each turns the target
 red, the problem named. A refusal is lite's `LegendCompileException` (a compile's or a plan's) or `DataError` (the
 database's raise while the query runs); nothing else is caught.
