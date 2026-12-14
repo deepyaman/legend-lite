@@ -390,6 +390,17 @@ The worst timeseries bugs give plausible numbers and no error. Where it can, the
 
 One kind of mistake no check catches: a valid formula that is not what a trader means. Our own first pairs-trade P&L used today's hedge ratio on today's move; the right one uses yesterday's. We would like your view on whether such recipes (pairs P&L, hedged returns, a portfolio's P&L) should be vetted functions instead of formulas everyone writes.
 
+## Declaring your table's key
+
+If your table holds one row per instrument and date, declare that key in the store: `PRIMARY KEY` on each of its
+columns (`symbol` and `date`, say). Lite then knows a line has one row a date and leaves out the checks it would
+otherwise write, each a count of a line's rows on a date with a refusal where there are two. On Snowflake the gallery's
+215 queries compile 15% faster with their keys declared (58.6 s to 50.1 s, 2026-12-14). Snowflake does not enforce a
+primary key, so the declaration is your promise: where the data breaks it, a date with two rows is not refused, and
+the answer is computed as though it had one (register S147). A column that never holds a NULL can be declared `NOT
+NULL` the same way: lite types it as always present and leaves out the tests that only guard against a missing
+value; Snowflake enforces that one.
+
 ## Function reference, short form
 
 The names are gs-quant's, except where SQL already uses a name differently. `w` is a window; P marks a function that takes prices or levels and computes their returns itself. The full definitions are in the specification ([TIMESERIES_LANGUAGE_2026_10_29.md](TIMESERIES_LANGUAGE_2026_10_29.md), section 6).

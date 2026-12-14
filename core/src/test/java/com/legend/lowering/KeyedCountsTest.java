@@ -126,6 +126,43 @@ class KeyedCountsTest {
     }
 
     @Test
+    void aValueUnderACheckTheKeyDecidedIsTheValue() {
+        // CASE WHEN (CASE WHEN t6.c1 > 1 THEN <raise> ELSE TRUE END) THEN t6.c0 END, the count below made 1 by the key:
+        // the check is TRUE, and the CASE over it is its value (the plan's C3, 2026-12-13: interpolate A kept
+        // CASE WHEN TRUE THEN v END)
+        SqlExpr raise = SqlExpr.Call.of(SqlFn.ERROR, new SqlExpr.RaiseText(com.legend.sql.RaiseKind.DIVIDE_BY_ZERO,
+                List.of()));
+        SqlExpr check = new SqlExpr.Case(List.of(new SqlExpr.Case.When(SqlExpr.Call.of(SqlFn.GREATER, col("t6", "c1"),
+                new SqlExpr.IntLit(1)), raise)), new SqlExpr.BoolLit(true), SqlExpr.Reason.OPERATOR);
+        SqlExpr value = new SqlExpr.Case(List.of(new SqlExpr.Case.When(check, col("t6", "c0"))), new SqlExpr.NullLit(),
+                SqlExpr.Reason.OPERATOR);
+        SqlSelect inner = select(prices("t0"), null, col("t0", "date"), count(col("t0", "symbol"), col("t0", "date")));
+        SqlSelect keyed = (SqlSelect) KeyedCounts.fold(select(new SqlSource.Subselect(inner, "t6", null), null,
+                col("t6", "c0"), value), KEYS);
+        assertEquals(col("t6", "c0"), keyed.projections().get(1).expr(), keyed.toString());
+        // no key, no decision: the CASE stays
+        SqlSelect unkeyed = (SqlSelect) KeyedCounts.fold(select(new SqlSource.Subselect(select(prices("t0"), null,
+                col("t0", "date"), count(col("t0", "date"))), "t6", null), null, col("t6", "c0"), value), KEYS);
+        assertEquals(true, unkeyed.projections().get(1).expr() instanceof SqlExpr.Case, unkeyed.toString());
+    }
+
+    @Test
+    void aDecidedCaseOfALiteralKeepsTheLiteralsRules() {
+        // #291's first audit: only a value that reads a column is its decided CASE; a number's literal stays held at the
+        // CASE's type (a bare 1 beside a SMALLINT is one, and 32767 + 1 overflows on DuckDB), and a text's is not folded
+        SqlExpr one = ConstantArms.fold(new SqlExpr.Case(List.of(new SqlExpr.Case.When(new SqlExpr.BoolLit(true),
+                new SqlExpr.IntLit(1))), new SqlExpr.NullLit(), SqlExpr.Reason.OPERATOR));
+        assertEquals(false, one instanceof SqlExpr.IntLit, one.toString());
+        SqlExpr text = ConstantArms.fold(new SqlExpr.Case(List.of(new SqlExpr.Case.When(new SqlExpr.BoolLit(true),
+                new SqlExpr.StringLit("a"))), new SqlExpr.NullLit(), SqlExpr.Reason.OPERATOR));
+        assertEquals(true, text instanceof SqlExpr.Case, text.toString());
+        // a column under the decided CASE is the column
+        SqlExpr column = ConstantArms.fold(new SqlExpr.Case(List.of(new SqlExpr.Case.When(new SqlExpr.BoolLit(true),
+                col("t6", "c0"))), new SqlExpr.NullLit(), SqlExpr.Reason.OPERATOR));
+        assertEquals(col("t6", "c0"), column);
+    }
+
+    @Test
     void aCountOverTheWholeKeyIsOne() {
         assertEquals(true, folded(select(prices("t0"), null, col("t0", "date"),
                 count(col("t0", "symbol"), col("t0", "date")))));

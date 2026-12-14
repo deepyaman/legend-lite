@@ -96,7 +96,8 @@ beyond it, is not merged; its finding is written here instead.
 | C2 | **the order check once a line** | the library: the order check (D8) written once a line, in the line's own filter right after its rows a date are counted, not in each value; the lowering's chain of levels reads through a filter that only checks, and writes a QUALIFY's check where its reads are; `KeyedCounts` and `NotNullColumns` read a QUALIFY as they read a WHERE (`docs/designs/2026-12-13-ts-line-check-once.md`, signed off and amended twice on the user's word, 2026-12-13). The meeting check (D1) is left out: it costs 0.02 s. The refusal is where it was; the engines' corner (an empty answer where another line is empty) is as it was | lead_lag A and B ≤ 0.9 s; every other statement down by most of its `order` column |
 | C3 | **declared keys and NOT NULL columns** | keys are already in the product (S147, #271). The work: the two statements keys made slower (interpolate A, macd C); a paragraph telling Snowflake users that declaring a store's primary key lets lite leave out the checks it proves; reading DuckDB's catalog keys (the one catalog lite reads). NOT NULL is not measured yet: find whether a column the store declares NOT NULL reaches the lowering as never NULL. If the product doesn't already trust it, trusting it is a new difference from upstream where the data breaks the declaration (as S147 is for keys): a register row the user rules, before the work. The gallery's baseline stays without keys: it is the worst case, which is the honest one | the gallery's 35 over 0.5 s −30% with keys declared, and nothing slower |
 | C4 | **small general passes**, each measured on its own | a pair's masks computed below the windows (reversion B); a value computed twice, written once (macd C); a division's or a logarithm's check that reads its operand twice | each past the noise, or a finding |
-| C5 | **the documents' shapes** | findings, each with a proposal for the user: spec-15's realignment through unions and joins, and spec-16's every date computed when only the last is answered. Neither is a lowering pass | the proposals written and put to the user |
+| C5 | **the documents' shapes, fixed** (the user, 2026-12-14: "It looks like c5 has 4 real things to fix ... Why is it documentation only?") | each its own PR: the calendar windows of the library's functions over a line of dates in one window frame, not a join of the line to itself (spec-15's 1-year max, min and volatility); reversion B's line check, written with the ramp's row filter in one condition, read where its reads are; spec-16's trailing windows computed on its one answered date, not on every date (a design first); spec-15's lines lined up by one union and a forward fill, not a union, a group and a join a line (a design first); spec-02's check read once across the three copies of a line, if it stays simple | each past the noise, or a finding |
+| — | **the window filter (#290), finished** (the user, 2026-12-14: "fix 290 before we lock c6 in case we have to make bigger changes in 290 that impact TS") | legend-engine's edition across a user function call; it changes no #TS statement's SQL today (432 gallery and 60 documents and island files, byte for byte) | lands before C6 |
 | C6 | **the size guard for #TS** | the gallery's and documents' statements added to `//core:lean_sql_baseline_test`, shrink-only, so no later change grows them unnoticed. Today it measures none of them | holds every step above |
 
 ## Done
@@ -177,6 +178,32 @@ all three; a check in a value's column was dropped with the column by the two co
 two extra copies spec-02 is main's again (151 ms). Taking them out soundly needs a check read once a statement across
 copies of a line, where an engine may skip a join's side: left as a finding. reversion B keeps the check at its top
 (+4%, noise): its ramp's check is one condition with the ramp's row filter, below the top, which ends the chain.
+
+**C3 (2026-12-14): declared keys and NOT NULL columns, a finding.** Measured on main with C1 and C2 (47db7b31bd),
+every gallery statement with and without PRIMARY KEY declared on the samples' natural keys (prices symbol and date,
+rates tenor and date, macro series and date, cash currency and date), side by side, best of 5, re-timed at best of 9
+where a first run moved past the noise:
+- keys now save 15% of Snowflake's compile time: the gallery's 215 went from 58.60 s to 50.09 s, the 32 statements over 0.5 s from 39.90 s to
+  33.63 s (−16%). The target (−30% over the 35 over 0.5 s) is not met, and for a good reason: C1 and C2 now leave out
+  for every store most of what only a key left out before. Unkeyed, those statements take 39.9 s, where they took
+  38.8 s with keys at the baseline;
+- nothing is slower with keys: interpolate A, +33% with keys at the baseline, is 491 ms unkeyed and 458 ms keyed;
+  macd C, +12%, is 2.22 s and 1.95 s. The first run's three (candles_weekly A +68%, percentiles D +58%, excess C +16%)
+  were noise: 243 against 232 ms, 106 against 113 ms, 203 against 207 ms at best of 9;
+- the step's one change to the lowering, a CASE a key's decided check leaves folded to its value (`KeyedCounts`,
+  `ConstantArms`), saves nothing measurable: the 23 statements it changes went from 12.30 s to 12.19 s keyed. Merged
+  for its shorter SQL, on the user's word (2026-12-14: "Merge the shorter sql for sure"), past this page's rule: the
+  keyed gallery's SQL is shorter in 24 statements on DuckDB, the unkeyed one's in 3 (ramp B and C: a `CASE WHEN TRUE`
+  around a value), and the gallery's answers are the same (the 216 statements its comparison reads on DuckDB, with
+  keys and without). Only a value that reads a column is folded so: a literal keeps its rules (a number held at the
+  CASE's type, a text never folded), as #291's first audit found a bare `1` beside a SMALLINT overflows on DuckDB;
+- NOT NULL is already trusted, so no new difference from upstream: a column the store declares NOT NULL or PRIMARY
+  KEY is typed `[1]` (`compiler/element/StoreCompiler`), as legend-engine types it, and the lowering's not-null pass
+  reads that (`lowering/NotNullColumns`). Snowflake enforces NOT NULL, though not a primary key;
+- reading DuckDB's catalog keys is not one place but five: core's catalog question (`DuckDb.catalogColumnsQuery`), the
+  browser's upload that reads its answer, the Python compiler's, and the warehouse's own questions for DuckDB and
+  Postgres. Left as a follow-up of its own (every reader at once, with its tests), not forced into this step;
+- the paragraph for Snowflake users is in the guide for quants, "Declaring your table's key".
 
 **A filter written after a window is written under it (found while testing C1, 2026-12-13), not this program's.**
 `->extend(over(~dept, ~ID->ascending()), ~n:{p,w,r|$p->lag($r).ID})->filter(x|$x.salary > 85.0)` over the island's
