@@ -48,9 +48,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * refusal. A case that does not face its trap (its source has the trap undone by hand, or the trap is a mistake lite
  * never makes) is evidence of the word, not of the trap, and says so. A row may name the one DuckDB platform it holds
  * on, {@code <case>@linux_aarch64} ({@link #PLATFORMS}, a closed list): there it replaces the case's plain row, which
- * holds everywhere else (2026-12-14, the nightly's issue #251; register S421). Rewrite the ledger on purpose with
- * {@code
- * bazel test //core:ts_adversarial_test --strategy=TestRunner=local
+ * holds everywhere else (2026-12-14, the nightly's issue #251; register S421). Rewrite the ledger on purpose with:
+ * {@code bazel test //core:ts_adversarial_test --strategy=TestRunner=local
  * --jvmopt=-Dts.adversarial.update=$PWD/core/src/test/resources/ts-adversarial/ledger.tsv} (a test argument
  * {@code --jvm_flag} is no JUnitMain argument: measured 2026-11-08). The naive
  * SQL's answers are no ratchet: a naive form that stops giving its answer, or gives the correct one, fails the target,
@@ -217,6 +216,9 @@ class TsAdversarialTest {
         assertEquals(List.of("LEDGER: a row names the one platform it holds on, one of [linux_aarch64], not 'sparc':"
                 + " k@sparc\tPASS\tno\t1.0\t", "LEDGER: k is in the ledger twice"),
                 ratchet(one, ledger, null, "linux_x86_64"));
+        Path refused = dir.resolve("refused.tsv");
+        assertEquals(2, ratchet(one, ledger, refused.toString(), "linux_x86_64").size());
+        assertTrue(!Files.exists(refused), "an update of a ledger with a problem of its own writes nothing");
 
         assertEquals(List.of("linux_x86_64", "linux_aarch64", "macos_aarch64", "windows_x86_64"),
                 List.of(platformOf("Linux", "amd64"), platformOf("Linux", "aarch64"),
@@ -617,7 +619,9 @@ class TsAdversarialTest {
      * 14.87022175343348 on Linux x86-64, Windows x86-64 and macOS arm64, and 14.870221753433476 on Linux arm64
      * (DuckDB 1.5.6.0; nights 48989122890 to 49209141321), the case a PASS on all four. A row
      * {@code <case>@<platform>} holds on that platform alone and replaces the case's plain row there; the platforms a
-     * row may name are this closed list, any other refused by name.
+     * row may name are this closed list, any other refused by name. Channel B's ledger has a qualifier of another
+     * shape, for another reason: {@code <lane>@x86_64} names a processor alone and its row holds nowhere else
+     * (ChannelBLedger, 2026-12-10).
      */
     private static final List<String> PLATFORMS = List.of("linux_aarch64");
 
@@ -637,8 +641,9 @@ class TsAdversarialTest {
     /** The parity lanes' ratchet over this target's cases (SqlParity.ratchet's statuses and problems), the value and
      *  faces_trap compared too: each case against its ledger row, on {@code platform} its row for that platform if it
      *  has one; with {@code update} set, the ledger rewritten there instead: a case with a row for {@code platform}
-     *  has that row rewritten and its plain row kept, any other its plain row rewritten, and every row for another
-     *  platform kept. A row twice in the ledger is a problem. */
+     *  has that row rewritten and its plain row kept, any other its plain row rewritten (so rewrite on x86-64 the
+     *  rows every other platform shares), and every row for another platform kept. A row twice in the ledger is a
+     *  problem, and a ledger with a problem of its own is never rewritten: its problems are the answer. */
     private static List<String> ratchet(Map<String, Outcome> outcomes, Path ledger,
             @com.legend.base.Nullable String update, String platform) throws IOException {
         List<String> problems = new ArrayList<>();
@@ -674,6 +679,9 @@ class TsAdversarialTest {
             } else {
                 elsewhere.computeIfAbsent(key, k -> new ArrayList<>()).add(line);
             }
+        }
+        if (update != null && !problems.isEmpty()) {
+            return problems;
         }
         if (update != null) {
             StringBuilder b = new StringBuilder("# the adversarial fixture's cases, each one's status on the target's"

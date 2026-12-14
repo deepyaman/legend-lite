@@ -267,7 +267,7 @@ class Bep(unittest.TestCase):
     def test_a_windows_file_uri_is_a_windows_path(self):
         # Bazel on Windows writes file:///C:/a/b%20c (its FileUriPathConverter); its URL path /C:/a/b c opens nothing
         # there (the nightly's Windows jobs kept no test case until 2026-12-14). Checked on every runner: Windows' own
-        # conversion (nturl2path, what url2pathname is on Windows) in place of this runner's
+        # conversion (nturl2path, which url2pathname is on Windows through Python 3.13) in place of this runner's
         uri = pathlib.PureWindowsPath(r"C:\bzl\a b\test.xml").as_uri()
         self.assertEqual("file:///C:/bzl/a%20b/test.xml", uri)
         with mock.patch.object(bep, "url2pathname", nturl2path.url2pathname):
